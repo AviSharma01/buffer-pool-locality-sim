@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Measure the findings in FINDINGS.md and write their numbers into it and the README.
+"""Measure the findings in FINDINGS.md and write their numbers into it, the README
+and the hosted front page (site/headline.json).
 
     python verify/findings.py               # measure, then rewrite FINDINGS.md's numbers
-    python verify/findings.py --check       # measure; fail if FINDINGS.md is stale or a claim fails
+    python verify/findings.py --check       # measure; fail if any of them is stale or a claim fails
     python verify/findings.py --recapture   # capture the variants again (a scenario changed)
 
 The first run captures the trace variants, and the analytics trace, into
@@ -37,6 +38,8 @@ DOCS = {
     REPO / "FINDINGS.md": ("summary", "results", "causes", "uses", "limit"),
     REPO / "README.md": ("headline",),
 }
+# The hosted front page's headline numbers, written and checked like the docs.
+SITE_NUMBERS = REPO / "site" / "headline.json"
 VARIANT_DIR = REPO / "traces" / "local" / "variants"
 CAPTURE = REPO / "capture" / "capture.py"
 
@@ -438,7 +441,13 @@ def claims(
         f"but not consistently with half ({span(half_rule)}, {span(half_no_rule)} without "
         f"it). Neither is MySQL's `innodb_old_blocks_time`, which counts a second, not a query."
     )
-    return {"summary": summary, "headline": headline, "limit": limit}, failed
+    numbers = {
+        "scan_saving": span(scans),
+        "scan_memory": span(scan_mem, times),
+        "no_scan_gap": pg_gap,
+    }
+    texts = {"summary": summary, "headline": headline, "limit": limit}
+    return texts | {"site": json.dumps(numbers, ensure_ascii=False, indent=2) + "\n"}, failed
 
 
 # ---------- tables ----------
@@ -567,11 +576,16 @@ def main() -> int:
             stale.append(doc.name)
             if not args.check:
                 doc.write_text(new, encoding="utf-8")
+    old = SITE_NUMBERS.read_text(encoding="utf-8") if SITE_NUMBERS.exists() else ""
+    if old != texts["site"]:
+        stale.append("site/headline.json")
+        if not args.check:
+            SITE_NUMBERS.write_text(texts["site"], encoding="utf-8")
     if args.check:
         print(
             f"{', '.join(stale)} out of date: run verify/findings.py"
             if stale
-            else "FINDINGS.md and README.md are up to date"
+            else "FINDINGS.md, README.md and site/headline.json are up to date"
         )
         return 1 if failed or stale else 0
     print(f"written: {', '.join(stale) or 'nothing changed'}; {len(failed)} claim(s) fail")

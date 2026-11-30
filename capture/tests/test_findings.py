@@ -5,6 +5,7 @@ Each case starts from numbers that satisfy every claim and breaks one.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -85,6 +86,11 @@ def test_good_numbers_pass() -> None:
     )
     assert "5% fewer with two (the default) and 18% with one" in texts["summary"]
     assert "and SIEVE 35%; LRU needs" in texts["headline"]
+    assert json.loads(texts["site"]) == {
+        "scan_saving": "22–30%",
+        "scan_memory": "0.8×",
+        "no_scan_gap": "2%",
+    }, "the front page shows the headline's own numbers"
 
 
 def put(trace: str, label: str, *args, **changed):

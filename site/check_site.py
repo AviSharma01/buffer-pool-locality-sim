@@ -5,38 +5,50 @@
 Files: exactly the expected ones, each within its size limit.
 Pages: one Content-Security-Policy each, ahead of every script and style, whose
 hashes are exactly those of the page's own scripts and styles; no Google Fonts;
-no outside address but the repo's and the SVG namespace.
-Browser (Chromium, served over local HTTP as Pages serves it): every page loads
-with no errors, no blocked script or style, no request leaving the site, all
-five hosted fonts loaded, and its content drawn.
+no outside address but the repo's and the SVG namespace; every link and picture
+on the site pointing at a file that exists. The front page: no slot left
+unfilled, and its headline numbers exactly those verify/findings.py checked
+(site/headline.json).
+Browser (Chromium, served over local HTTP as Pages serves it), light and dark:
+every page loads with no errors, nothing blocked by the policy and no request
+leaving the site, while loading and clicking through its controls; all five
+hosted fonts loaded; its content drawn under its hosted name; no sideways
+scrolling at phone width. Stop 1's link opens the replay at the step and on the
+pools it names.
 
 Exits 1 with every problem listed.
 """
 
 from __future__ import annotations
 
-import functools
-import http.server
+import html
+import json
 import re
 import sys
-import threading
 from pathlib import Path
+from urllib.parse import urldefrag
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import build_site  # noqa: E402
 
 PAGE_LIMIT = 1_500_000  # bytes; the viewer pages are ~0.5 MB
+PICTURE_LIMIT = 300_000
 SITE_LIMIT = 5_000_000
 ALLOWED_URLS = (build_site.REPO_URL, "http://www.w3.org/2000/svg")
 META = re.compile(r'<meta http-equiv="Content-Security-Policy" content="(?P<policy>[^"]*)">\n')
 URL = re.compile(r"https?://[A-Za-z0-9./_#?=&%:+~-]+")
+# Links and pictures within the site: href, src and srcset attributes, and url() in CSS.
+LOCAL = re.compile(r'(?:href|src|srcset)="(?!https?:|#|data:)([^"]+)"|url\((?!data:)([^)]+)\)')
 
 
 def expected() -> set[str]:
     pages = {f"{p.name}/index.html" for p in build_site.PAGES} | {"index.html"}
     fonts = {f"fonts/{file}" for _, file, _ in build_site.FONT_FACES}
-    return pages | fonts | {f"fonts/{file}" for file in build_site.FONT_LICENCES}
+    fonts |= {f"fonts/{file}" for file in build_site.FONT_LICENCES}
+    stops = range(1, len(build_site.STOPS) + 1)
+    pictures = {build_site.preview(i, t) for i in stops for t in build_site.THEMES}
+    return pages | fonts | pictures
 
 
 def check_files(site: Path) -> list[str]:
@@ -47,8 +59,9 @@ def check_files(site: Path) -> list[str]:
     for name in sorted(found & expected()):
         size = (site / name).stat().st_size
         total += size
-        if name.endswith(".html") and size > PAGE_LIMIT:
-            problems.append(f"{name}: {size:,} bytes, over {PAGE_LIMIT:,}")
+        limit = PAGE_LIMIT if name.endswith(".html") else PICTURE_LIMIT
+        if name.endswith((".html", ".png")) and size > limit:
+            problems.append(f"{name}: {size:,} bytes, over {limit:,}")
     if total > SITE_LIMIT:
         problems.append(f"site is {total:,} bytes, over {SITE_LIMIT:,}")
     return problems
@@ -74,11 +87,41 @@ def check_page(name: str, page: str) -> list[str]:
     return problems
 
 
+def check_links(site: Path, name: str, page: str) -> list[str]:
+    """Every link and picture within the site points at a file that exists."""
+    problems = []
+    for m in LOCAL.finditer(page):
+        target = urldefrag(html.unescape(m[1] or m[2]).strip("'\""))[0]
+        path = (site / name).parent / target
+        if target.endswith("/") or target == "":
+            path = path / "index.html"
+        if not path.resolve().is_relative_to(site.resolve()) or not path.is_file():
+            problems.append(f"{name}: link to {target or './'} leads nowhere")
+    return problems
+
+
+def check_front(page: str, numbers: dict[str, str]) -> list[str]:
+    """No slot left, and the numbers are the ones findings.py checked."""
+    problems = [
+        f"index.html: slot {{{{{s}}}}} left unfilled" for s in build_site.SLOT.findall(page)
+    ]
+    strip = re.findall(r'<ul class="strip".*?</ul>', page, re.S)
+    shown = re.findall(r"<b>(?:within )?([^<]+)</b>", strip[0]) if strip else []
+    want = [html.escape(numbers[k]) for k in ("scan_saving", "scan_memory", "no_scan_gap")]
+    if shown != want:
+        problems.append(f"index.html: headline numbers {shown}, findings say {want}")
+    return problems
+
+
 def check_static(site: Path) -> list[str]:
     problems = check_files(site)
     for name in sorted(expected()):
         if name.endswith(".html") and (site / name).is_file():
-            problems += check_page(name, (site / name).read_text(encoding="utf-8"))
+            page = (site / name).read_text(encoding="utf-8")
+            problems += check_page(name, page) + check_links(site, name, page)
+    if (site / "index.html").is_file():
+        numbers = json.loads(build_site.NUMBERS.read_text(encoding="utf-8"))
+        problems += check_front((site / "index.html").read_text(encoding="utf-8"), numbers)
     return problems
 
 
@@ -99,10 +142,17 @@ DRAWN = {
     "viewer": "document.querySelectorAll('.srow').length >= 9 && $('drop').hidden",
     "sweep": "document.querySelectorAll('#chart polyline').length >= 9"
     " && $('answer').textContent !== ''",
-    "index": f"document.querySelectorAll('li a').length === {len(build_site.PAGES)}",
+    "index": f"document.querySelectorAll('.stop').length === {len(build_site.STOPS)}"
+    f" && document.querySelectorAll('.pages a').length === {len(build_site.PAGES)}"
+    " && [...document.images].every(i => i.complete && i.naturalWidth > 0)",
 }
-
-
+# What a hosted page says about itself: its name, and the viewer's wording.
+NAMED = {
+    "viewer": "$('title').textContent === %s && $('sub').textContent.includes('page requests')"
+    " && $('sub').textContent.includes('prefetch') && document.title === %s",
+    "sweep": "$('title').textContent === %s && document.title === %s",
+}
+# Use the controls, so code that runs only on a click runs under the policy too.
 CONTROLS = {
     "viewer": [
         "#next",
@@ -127,66 +177,87 @@ CONTROLS = {
     ],
     "sweep": ["#mTime", "#sHdd", "#sSsd", "#mReads", "#themeBtn", "#themeBtn"],
 }
+LINKED = """([at, open, drawn]) => view.at === at && view.focus === open
+  && view.drawn.size === drawn.length && drawn.every(p => view.drawn.has(p))"""
+PHONE = {"width": 390, "height": 844}
 
 
-def serve(site: Path) -> http.server.ThreadingHTTPServer:
-    handler = functools.partial(QuietHandler, directory=str(site))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
-class QuietHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args: object) -> None:
-        pass
-
-
-def visit(page, url: str, kind: str, name: str) -> list[str]:
+def visit(page, url: str, kind: str, name: str, label: str | None) -> list[str]:
     problems = []
     page.goto(url, wait_until="networkidle")
     loaded = page.evaluate(FONTS_LOADED % WANTED_FONTS)
     for family, _, weight in build_site.FONT_FACES:
         if f"{family} {weight}" not in loaded:
             problems.append(f"{name}: font {family} {weight} not loaded")
-    drawn = f"() => {{ const $ = id => document.getElementById(id); return {DRAWN[kind]}; }}"
-    if not page.evaluate(drawn):
-        problems.append(f"{name}: content not drawn")
-    # Use the controls, so code that runs only on a click runs under the policy too.
+    test = DRAWN[kind] + (
+        f" && {NAMED[kind] % (json.dumps(label), json.dumps(label))}" if label else ""
+    )
+    if not page.evaluate(
+        f"() => {{ const $ = id => document.getElementById(id); return {test}; }}"
+    ):
+        problems.append(f"{name}: content not drawn, or not under its hosted name")
     for selector in CONTROLS.get(kind, []):
         page.click(selector)
         page.wait_for_timeout(150)
     return problems + [f"{name}: blocked {b}" for b in page.evaluate("window.__blocked")]
 
 
+def open_page(browser, theme: str, viewport: dict, errors: list[str], base: str):
+    ctx = browser.new_context(color_scheme=theme, viewport=viewport)
+    page = ctx.new_page()
+    page.add_init_script(LISTEN)
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda x: errors.append(str(x)))
+
+    def outside(route):
+        errors.append(f"request left the site: {route.request.url}")
+        route.abort()
+
+    page.route(re.compile(r"^(?!" + re.escape(base) + ")"), outside)
+    return ctx, page
+
+
 def check_browser(site: Path) -> list[str]:
     from playwright.sync_api import sync_playwright
 
-    server = serve(site)
+    server = build_site.serve(site)
     base = f"http://127.0.0.1:{server.server_address[1]}/"
-    pages = [("", "index")] + [(f"{p.name}/", p.kind) for p in build_site.PAGES]
+    pages = [("", "index", None)] + [(f"{p.name}/", p.kind, p.label) for p in build_site.PAGES]
     problems: list[str] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        for path, kind in pages:
-            ctx = browser.new_context()
-            page = ctx.new_page()
-            page.add_init_script(LISTEN)
-            errors: list[str] = []
-            page.on("console", lambda m, e=errors: e.append(m.text) if m.type == "error" else None)
-            page.on("pageerror", lambda x, e=errors: e.append(str(x)))
-
-            def outside(route, e=errors):
-                e.append(f"request left the site: {route.request.url}")
-                route.abort()
-
-            page.route(re.compile(r"^(?!" + re.escape(base) + ")"), outside)
-            name = path or "index.html"
-            try:
-                problems += visit(page, base + path, kind, name)
-            except Exception as e:  # report it with the rest, don't stop at one page
-                problems.append(f"{name}: {type(e).__name__}: {e}")
-            problems += [f"{name}: {e}" for e in errors]
+        for theme in build_site.THEMES:
+            for path, kind, label in pages:
+                errors: list[str] = []
+                ctx, page = open_page(browser, theme, {"width": 1280, "height": 900}, errors, base)
+                name = f"{path or 'index.html'} ({theme})"
+                try:
+                    problems += visit(page, base + path, kind, name, label)
+                except Exception as e:  # report it with the rest, don't stop at one page
+                    problems.append(f"{name}: {type(e).__name__}: {e}")
+                problems += [f"{name}: {e}" for e in errors]
+                ctx.close()
+        for path, _, _ in pages:
+            errors = []
+            ctx, page = open_page(browser, "light", PHONE, errors, base)
+            page.goto(base + path, wait_until="networkidle")
+            wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+            if wide > 0:
+                problems.append(
+                    f"{path or 'index.html'}: {wide}px of sideways scrolling on a phone"
+                )
+            problems += [f"{path or 'index.html'} (phone): {e}" for e in errors]
             ctx.close()
+        stop = build_site.STOPS[0]
+        errors = []
+        ctx, page = open_page(browser, "light", {"width": 1280, "height": 900}, errors, base)
+        page.goto(base + stop.href, wait_until="networkidle")
+        link = dict(part.split("=") for part in stop.href.split("#")[1].split("&"))
+        want = [int(link["step"]) - 1, link["open"], link["with"].split(",")]
+        if not page.evaluate(LINKED, want):
+            problems.append(f"{stop.href}: doesn't open where its link says")
+        problems += [f"{stop.href}: {e}" for e in errors]
+        ctx.close()
         browser.close()
     server.shutdown()
     return problems

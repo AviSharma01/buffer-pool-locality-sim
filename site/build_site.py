@@ -1,30 +1,41 @@
-"""Build the hosted demo into _site/: the viewer and sweep pages for the
-committed traces, made by the release engine exactly as the CLI makes them,
-then hardened for the web.
+"""Build the hosted demo into _site/: a front page, and the viewer and sweep
+pages for the committed traces, made by the release engine exactly as the CLI
+makes them, then hardened for the web.
 
     python site/build_site.py           # builds the release engine first
     python site/check_site.py           # then check what was built
 
-Hardening, per page:
+Per page:
+- hosted names: a names block (`<script id="labels">`) gives the page its
+  professional title and wording; the CLI's pages carry none;
 - the Google Fonts links are replaced by the font files in site/fonts/, so a
   visitor's browser asks no other site for anything;
 - a Content-Security-Policy lets only the page's own scripts and styles run
   (by their SHA-256), fonts and images come only from the site, and nothing
   else is fetched, framed or submitted.
 
-The local tool is unchanged: pages the CLI writes still load Google Fonts.
+The front page (site/index.html) takes its headline numbers from
+site/headline.json, which verify/findings.py writes and checks, and its preview
+pictures from the built pages themselves (Playwright, light and dark).
+
+The local tool is unchanged: pages the CLI writes keep their names and still
+load Google Fonts.
 """
 
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import html
+import http.server
+import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,6 +46,9 @@ import compare  # noqa: E402
 
 OUT = REPO / "_site"
 FONTS = HERE / "fonts"
+FRONT = HERE / "index.html"
+NUMBERS = HERE / "headline.json"
+REPO_URL = "https://github.com/AviSharma01/buffer-pool-locality-sim"
 
 
 @dataclass(frozen=True)
@@ -42,18 +56,90 @@ class Page:
     name: str  # folder on the site
     kind: str  # "viewer" or "sweep"
     trace: str  # committed trace, relative to traces/
-    title: str  # one line on the index page
+    label: str  # its title on the site
+    about: str  # one line in the front page's list
 
 
 PAGES = [
-    Page("shop", "viewer", "shop.trace.json", "An online shop's queries, every policy at 8 frames"),
-    Page("checkout", "viewer", "checkout.trace.json", "A checkout that mostly writes, at 8 frames"),
-    Page("oltp", "sweep", "oltp.trace.json.gz", "The shop's queries: memory against disk reads"),
-    Page("reports", "sweep", "reports.trace.json.gz", "The shop plus full-table reports"),
-    Page("ranges", "sweep", "ranges.trace.json.gz", "Short range queries only"),
-    Page("warehouse", "sweep", "warehouse.trace.json.gz", "Order processing for one warehouse"),
+    Page(
+        "shop",
+        "viewer",
+        "shop.trace.json",
+        "Online store, one session",
+        "Nine queries, every policy, step by step",
+    ),
+    Page(
+        "checkout",
+        "viewer",
+        "checkout.trace.json",
+        "Checkout, write-heavy",
+        "Orders placed and stock updated, step by step",
+    ),
+    Page(
+        "reports",
+        "sweep",
+        "reports.trace.json.gz",
+        "Online store with reporting",
+        "Store queries plus periodic full-table reports",
+    ),
+    Page(
+        "oltp",
+        "sweep",
+        "oltp.trace.json.gz",
+        "Online store (OLTP)",
+        "Store queries alone: lookups and short scans",
+    ),
+    Page(
+        "ranges",
+        "sweep",
+        "ranges.trace.json.gz",
+        "Range scans",
+        "Short range queries over an index",
+    ),
+    Page(
+        "warehouse",
+        "sweep",
+        "warehouse.trace.json.gz",
+        "Order entry (OLTP)",
+        "New orders, payments, deliveries and stock checks",
+    ),
 ]
 VIEWER_FRAMES = "8"
+
+
+@dataclass(frozen=True)
+class Stop:
+    """A stop on the front page: a question, its answer, and a preview of the
+    page it opens, taken from the built page at that address."""
+
+    title: str
+    question: str
+    answer: str
+    go: str
+    href: str  # relative to the site
+    shot: str  # element of the page to picture
+
+
+STOPS = [
+    Stop(
+        "Watch one query",
+        "What does a full-table report do to the cache?",
+        "The report reads every order and pushes LRU's busy pages out, so the next lookup "
+        "misses three pages it had hit again and again. PostgreSQL-style's scan ring keeps them.",
+        "Open the replay",
+        "shop/#step=32&open=lru&with=pg",
+        "#pools",
+    ),
+    Stop(
+        "How much memory?",
+        "How much memory does each policy need?",
+        "Disk reads at every buffer-pool size for an online store with reporting, "
+        "and the memory LRU needs to match the best.",
+        "Open the memory curve",
+        "reports/",
+        "#chart",
+    ),
+]
 
 # What the pages load from Google Fonts today; the build refuses to run if the
 # templates change, so a new font can't slip through unhosted.
@@ -79,10 +165,12 @@ FONT_FACES = [
     ("Geist Mono", "geist-mono-500.woff2", "500"),
 ]
 FONT_LICENCES = ["OFL-bricolage-grotesque.txt", "OFL-geist.txt", "OFL-geist-mono.txt"]
+THEMES = ("light", "dark")
 
 SCRIPT = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.S)
 STYLE = re.compile(r"<style>(?P<body>.*?)</style>", re.S)
 CHARSET = '<meta charset="utf-8">\n'
+SLOT = re.compile(r"\{\{(\w+)\}\}")
 
 
 def font_css(prefix: str) -> str:
@@ -120,65 +208,83 @@ def policy(page: str) -> str:
     return "; ".join(parts)
 
 
-def harden(page: str, prefix: str) -> str:
-    """Swap Google Fonts for the hosted files and add the policy. The policy is
-    computed last, from the page as served, so every hash matches."""
-    if page.count(GOOGLE_FONTS) != 1 or page.count(CHARSET) != 1:
-        raise ValueError("the page's head changed: update GOOGLE_FONTS or CHARSET in build_site.py")
-    if "<script src" in page or '<link rel="stylesheet"' in page.replace(GOOGLE_FONTS, ""):
-        raise ValueError("the page loads an outside script or style; the policy allows none")
-    page = page.replace(GOOGLE_FONTS, "")
+def lock(page: str, prefix: str) -> str:
+    """Host the fonts and add the policy. The policy is computed last, from the
+    page as served, so every hash matches."""
+    if page.count(CHARSET) != 1:
+        raise ValueError("the page's head changed: update CHARSET in build_site.py")
     page = page.replace("<style>", "<style>\n" + font_css(prefix), 1)
     meta = f'<meta http-equiv="Content-Security-Policy" content="{policy(page)}">\n'
     return page.replace(CHARSET, CHARSET + meta, 1)
 
 
-INDEX = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Buffer pool replay</title>
-<style>
-:root{{color-scheme:light dark;--bg:#f6f5f2;--ink:#1d1c1a;--muted:#6b6862;--panel:#fff}}
-@media (prefers-color-scheme: dark){{
-  :root{{--bg:#151514;--ink:#ecebe8;--muted:#a3a09a;--panel:#1f1f1d}}
-}}
-body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Geist",system-ui,sans-serif}}
-main{{max-width:44rem;margin:0 auto;padding:48px 20px}}
-h1{{font:600 28px/1.2 "Bricolage Grotesque",system-ui,sans-serif;margin:0 0 8px}}
-p{{color:var(--muted);margin:0 0 24px}}
-ul{{list-style:none;padding:0;margin:0;display:grid;gap:10px}}
-a{{color:inherit}}
-li a{{display:block;background:var(--panel);border-radius:14px;padding:14px 16px;
-  text-decoration:none}}
-li b{{font-weight:500}}
-li span{{display:block;color:var(--muted);font-size:13.5px}}
-code{{font-family:"Geist Mono",ui-monospace,monospace;font-size:13px}}
-</style>
-</head>
-<body>
-<main>
-<h1>Buffer pool replay</h1>
-<p>Real SQLite page reads, replayed through nine buffer-pool policies.
-<a href="{repo}">Code and findings</a>.</p>
-<ul>
-{items}
-</ul>
-</main>
-</body>
-</html>
-"""
-REPO_URL = "https://github.com/AviSharma01/buffer-pool-locality-sim"
+def json_block(data: dict) -> str:
+    """JSON a page reads but never runs; '<' escaped so it can't close the tag."""
+    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
 
 
-def index() -> str:
-    items = "\n".join(
-        f'<li><a href="{p.name}/"><b>{html.escape(p.name)}</b>'
-        f"<span>{html.escape(p.title)}</span></a></li>"
+def harden(page: str, prefix: str, labels: dict | None = None) -> str:
+    """An engine-made page, ready for the web: Google Fonts swapped for the
+    hosted files, the names block added, then the policy."""
+    if page.count(GOOGLE_FONTS) != 1:
+        raise ValueError("the page's head changed: update GOOGLE_FONTS in build_site.py")
+    if "<script src" in page or '<link rel="stylesheet"' in page.replace(GOOGLE_FONTS, ""):
+        raise ValueError("the page loads an outside script or style; the policy allows none")
+    page = page.replace(GOOGLE_FONTS, "")
+    if labels:
+        block = f'<script id="labels" type="application/json">{json_block(labels)}</script>\n'
+        page = page.replace("</head>", block + "</head>", 1)
+    return lock(page, prefix)
+
+
+def fill(template: str, slots: dict[str, str]) -> str:
+    """Fill every {{name}}; refuse a slot left empty or a name not in the template."""
+    names = set(SLOT.findall(template))
+    if names != set(slots):
+        raise ValueError(
+            f"front page slots differ: template {sorted(names)}, given {sorted(slots)}"
+        )
+    return SLOT.sub(lambda m: slots[m[1]], template)
+
+
+def front_page(sizes: dict[int, tuple[int, int]]) -> str:
+    """The front page; sizes are each stop's preview width and height."""
+    numbers = json.loads(NUMBERS.read_text(encoding="utf-8"))
+    stops = "\n".join(
+        f"""    <li class="stop">
+      <div>
+        <p class="n">{i} · {html.escape(s.title)}</p>
+        <h3>{html.escape(s.question)}</h3>
+        <p>{html.escape(s.answer)}</p>
+        <a class="go" href="{html.escape(s.href)}">{html.escape(s.go)} →</a>
+      </div>
+      <picture>
+        <source srcset="{preview(i, "dark")}" media="(prefers-color-scheme: dark)">
+        <img src="{preview(i, "light")}" alt="" width="{sizes[i][0]}" height="{sizes[i][1]}">
+      </picture>
+    </li>"""
+        for i, s in enumerate(STOPS, 1)
+    )
+    pages = "\n".join(
+        f'    <li><a href="{p.name}/"><b>{html.escape(p.label)}</b>'
+        f"<span>{html.escape(p.about)}</span></a></li>"
         for p in PAGES
     )
-    return INDEX.format(repo=REPO_URL, items=items)
+    return fill(
+        FRONT.read_text(encoding="utf-8"),
+        {
+            **{k: html.escape(v) for k, v in numbers.items()},
+            "stops": stops,
+            "pages": pages,
+            "findings": f"{REPO_URL}/blob/main/FINDINGS.md",
+            "sources": f"{REPO_URL}/blob/main/FINDINGS.md#sources",
+            "repo": REPO_URL,
+        },
+    )
+
+
+def preview(stop: int, theme: str) -> str:
+    return f"previews/stop-{stop}-{theme}.png"
 
 
 def render(sim: Path, page: Page, work: Path) -> str:
@@ -193,30 +299,77 @@ def render(sim: Path, page: Page, work: Path) -> str:
     return found[0].read_text(encoding="utf-8")
 
 
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+def serve(site: Path) -> http.server.ThreadingHTTPServer:
+    """The site over local HTTP, as Pages serves it (the policy applies there)."""
+    handler = functools.partial(QuietHandler, directory=str(site))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    """Its size in CSS pixels: the pictures are taken at 2x."""
+    head = path.read_bytes()[16:24]
+    return int.from_bytes(head[:4], "big") // 2, int.from_bytes(head[4:], "big") // 2
+
+
+def take_previews(site: Path) -> dict[int, tuple[int, int]]:
+    """Picture each stop's element from the built page, in both themes; return
+    each stop's picture size (the light one; both themes lay out the same)."""
+    from playwright.sync_api import sync_playwright
+
+    (site / "previews").mkdir()
+    server = serve(site)
+    base = f"http://127.0.0.1:{server.server_address[1]}/"
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            for theme in THEMES:
+                # A narrow window so the element fills its picture; 2x so it stays sharp.
+                ctx = browser.new_context(
+                    viewport={"width": 900, "height": 900},
+                    device_scale_factor=2,
+                    color_scheme=theme,
+                    reduced_motion="reduce",
+                )
+                for i, stop in enumerate(STOPS, 1):
+                    page = ctx.new_page()
+                    page.goto(base + stop.href, wait_until="networkidle")
+                    page.evaluate("document.fonts.ready")
+                    page.wait_for_timeout(300)
+                    page.locator(stop.shot).screenshot(path=str(site / preview(i, theme)))
+                    page.close()
+                ctx.close()
+            browser.close()
+    finally:
+        server.shutdown()
+    return {i: png_size(site / preview(i, "light")) for i in range(1, len(STOPS) + 1)}
+
+
 def build(out: Path = OUT) -> list[Path]:
     """Write the whole site to out (replacing it) and return the files written."""
     sim = compare.build()
     if out.exists():
         shutil.rmtree(out)
     (out / "fonts").mkdir(parents=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        for page in PAGES:
-            (out / page.name).mkdir()
-            served = harden(render(sim, page, Path(tmp)), "../")
-            (out / page.name / "index.html").write_text(served, encoding="utf-8")
-    (out / "index.html").write_text(harden_index(index()), encoding="utf-8")
     for _, file, _ in FONT_FACES:
         shutil.copyfile(FONTS / file, out / "fonts" / file)
     for file in FONT_LICENCES:
         shutil.copyfile(FONTS / file, out / "fonts" / file)
+    with tempfile.TemporaryDirectory() as tmp:
+        for page in PAGES:
+            (out / page.name).mkdir()
+            labels = {"title": page.label, "hosted": True}
+            served = harden(render(sim, page, Path(tmp)), "../", labels)
+            (out / page.name / "index.html").write_text(served, encoding="utf-8")
+    sizes = take_previews(out)
+    (out / "index.html").write_text(lock(front_page(sizes), ""), encoding="utf-8")
     return sorted(p for p in out.rglob("*") if p.is_file())
-
-
-def harden_index(page: str) -> str:
-    """The index has no Google Fonts links to swap; it gets the fonts and policy."""
-    page = page.replace("<style>", "<style>\n" + font_css(""), 1)
-    meta = f'<meta http-equiv="Content-Security-Policy" content="{policy(page)}">\n'
-    return page.replace(CHARSET, CHARSET + meta, 1)
 
 
 def main() -> None:

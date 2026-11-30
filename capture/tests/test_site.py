@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -78,9 +80,64 @@ def test_harden_refuses_pages_it_cant_lock_down(page: str, error: str) -> None:
 
 def test_the_real_templates_harden_and_pass_the_static_check() -> None:
     for template in ["index.html", "sweep.html"]:
-        page = build_site.harden((REPO / "viewer" / template).read_text(), "../")
+        page = build_site.harden((REPO / "viewer" / template).read_text(), "../", {"title": "T"})
         assert check_site.check_page(template, page) == []
-    assert check_site.check_page("index.html", build_site.harden_index(build_site.index())) == []
+    sizes = {i: (600, 300) for i in range(1, len(build_site.STOPS) + 1)}
+    front = build_site.lock(build_site.front_page(sizes), "")
+    assert check_site.check_page("index.html", front) == []
+    numbers = json.loads(build_site.NUMBERS.read_text())
+    assert check_site.check_front(front, numbers) == []
+
+
+def test_the_names_block_is_data_not_code() -> None:
+    out = build_site.harden(
+        PAGE, "../", {"title": "Shop </script><script>alert(1)", "hosted": True}
+    )
+    block = re.search(r'<script id="labels" type="application/json">(.*?)</script>', out, re.S)
+    assert block and "</script>" not in block[1], "a '<' in a name can't close the tag"
+    assert json.loads(block[1]) == {"title": "Shop </script><script>alert(1)", "hosted": True}
+    assert sha(block[1]) not in check_site.META.search(out)["policy"], "data gets no hash"
+    assert '<script id="labels"' not in build_site.harden(PAGE, "../"), "no names, no block"
+
+
+def test_the_front_page_refuses_a_missing_or_unknown_slot() -> None:
+    assert build_site.fill("a {{x}} b", {"x": "1"}) == "a 1 b"
+    with pytest.raises(ValueError, match="slots differ"):
+        build_site.fill("a {{x}} {{y}}", {"x": "1"})
+    with pytest.raises(ValueError, match="slots differ"):
+        build_site.fill("a {{x}}", {"x": "1", "z": "2"})
+
+
+def test_the_front_page_shows_the_checked_numbers() -> None:
+    numbers = {"scan_saving": "16–35%", "scan_memory": "1.4–1.6×", "no_scan_gap": "3%"}
+    good = (
+        '<ul class="strip"><li><b>16–35%</b></li><li><b>1.4–1.6×</b></li>'
+        "<li><b>within 3%</b></li></ul>"
+    )
+    assert check_site.check_front(good, numbers) == []
+    stale = good.replace("1.4–1.6×", "1.5×")
+    assert "findings say" in check_site.check_front(stale, numbers)[0]
+    assert "left unfilled" in check_site.check_front(good + "{{pages}}", numbers)[0]
+
+
+def test_links_must_lead_to_a_file_on_the_site(tmp_path: Path) -> None:
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "index.html").write_text("x")
+    (tmp_path / "fonts").mkdir()
+    (tmp_path / "fonts" / "a.woff2").write_text("x")
+    page = (
+        '<a href="shop/#step=3">x</a><img src="fonts/a.woff2">'
+        '<a href="https://github.com/x">y</a><a href="#top">z</a>'
+    )
+    assert check_site.check_links(tmp_path, "index.html", page) == []
+    for bad in ['<a href="sho/">', '<img src="previews/none.png">']:
+        assert "leads nowhere" in check_site.check_links(tmp_path, "index.html", bad)[0]
+    (tmp_path.parent / "outside.txt").write_text("x")  # exists, but not on the site
+    outside = '<a href="../outside.txt">'
+    assert "leads nowhere" in check_site.check_links(tmp_path, "index.html", outside)[0]
+    css = "src:url(../fonts/a.woff2)"
+    assert check_site.check_links(tmp_path, "shop/index.html", css) == []
+    assert check_site.check_links(tmp_path, "shop/index.html", "src:url(../fonts/b.woff2)")
 
 
 def test_the_static_check_catches_a_page_that_isnt_locked_down() -> None:

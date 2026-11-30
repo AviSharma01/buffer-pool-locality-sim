@@ -1,0 +1,126 @@
+<!doctype html>
+<!--
+  The hosted front page. site/build_site.py fills in every slot in double braces (the
+  headline numbers from site/headline.json, the stops, the page list) and
+  refuses to build if one is left.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Real SQLite queries replayed page by page through nine buffer-pool eviction policies.">
+<title>Buffer pool replay</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f6f5f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f;
+  --accent:#9a3412;
+  --panel:color-mix(in srgb,var(--ink) 4.5%,var(--bg)); --raised:color-mix(in srgb,var(--bg) 70%,#fff);
+  --f-display:"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --f-body:"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --accent:#ec8a63;
+  --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --accent:#ec8a63;
+  --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
+}
+:root[data-theme="light"]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body);-webkit-font-smoothing:antialiased}
+main{max-width:58rem;margin:0 auto;padding:56px 24px 40px;display:flex;flex-direction:column;gap:28px}
+a{color:inherit;text-underline-offset:3px}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.eyebrow{margin:0;font-size:13px;color:var(--muted)}
+h1{margin:6px 0 10px;font:600 clamp(26px,4.2vw,38px)/1.15 var(--f-display);letter-spacing:-.01em}
+.lede{margin:0;max-width:40rem;color:var(--ink-2);font-size:16px}
+.strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.strip li{background:var(--panel);border-radius:14px;padding:14px 16px}
+.strip b{display:block;font:600 24px/1.2 var(--f-display)}
+.strip span{display:block;margin-top:4px;font-size:13px;line-height:1.45;color:var(--ink-2)}
+.note{margin:-16px 0 0;font-size:12.5px;color:var(--muted)}
+.note.after{margin:10px 0 0}
+h2{margin:0 0 12px;font:600 19px/1.3 var(--f-display)}
+.stops{display:flex;flex-direction:column;gap:12px;margin:0;padding:0;list-style:none}
+.stop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,19rem);gap:20px;align-items:center;
+  background:var(--raised);border-radius:18px;padding:18px 20px;box-shadow:0 0 0 1px var(--line)}
+.stop .n{margin:0;font-size:12.5px;color:var(--accent)}
+.stop h3{margin:2px 0 6px;font:500 17px/1.35 var(--f-body)}
+.stop p{margin:0;color:var(--ink-2);font-size:14.5px}
+.stop .go{display:inline-block;margin-top:10px;font-weight:500;color:var(--accent)}
+.stop picture,.stop img{display:block;width:100%;height:auto;border-radius:10px}
+.stop img{box-shadow:0 0 0 1px var(--line)}
+.findings{margin:0;padding-left:1.3em;color:var(--ink-2)}
+.findings li{margin:4px 0}
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.pages a{display:block;background:var(--panel);border-radius:12px;padding:10px 14px;text-decoration:none}
+.pages b{display:block;font-weight:500}
+.pages span{display:block;font-size:13px;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding-top:16px;font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 18px}
+@media (max-width: 720px){
+  main{padding:36px 18px 32px;gap:24px}
+  .strip{grid-template-columns:1fr}
+  .stop{grid-template-columns:1fr;gap:14px;padding:16px}
+  .stop picture{order:2}
+}
+</style>
+<script>
+  try {
+    const t = localStorage.getItem("bpsim.theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch {
+    /* follow the system */
+  }
+</script>
+</head>
+<body>
+<main>
+<header>
+  <p class="eyebrow">Buffer pool replay</p>
+  <h1>Which pages should a database keep in memory?</h1>
+  <p class="lede">Real SQLite queries, replayed page by page through nine eviction policies, from plain LRU to the rules PostgreSQL and InnoDB use.</p>
+</header>
+
+<ul class="strip" aria-label="Headline results">
+  <li><b>{{scan_saving}}</b><span>fewer disk reads than LRU for InnoDB-style and PostgreSQL-style, when reports scan whole tables</span></li>
+  <li><b>{{scan_memory}}</b><span>the memory LRU needs to read as little</span></li>
+  <li><b>within {{no_scan_gap}}</b><span>of LRU for PostgreSQL-style, when nothing scans whole tables</span></li>
+</ul>
+<p class="note">With half the database in memory, across five workloads and their variants. <a href="{{findings}}">How it's measured</a></p>
+
+<section aria-labelledby="see">
+  <h2 id="see">See it</h2>
+  <ol class="stops">
+{{stops}}
+  </ol>
+</section>
+
+<section aria-labelledby="found">
+  <h2 id="found">Findings</h2>
+  <ol class="findings">
+    <li>Full-table scans are where the policies differ most.</li>
+    <li>InnoDB-style's entry point for new pages helps even without scans.</li>
+    <li>Optimal shows how much is still left to gain.</li>
+    <li>Of the newer policies, SIEVE leads with scans and half the database in memory.</li>
+  </ol>
+  <p class="note after"><a href="{{findings}}">The findings, with every number</a></p>
+</section>
+
+<section aria-labelledby="all">
+  <h2 id="all">Every replay</h2>
+  <ul class="pages">
+{{pages}}
+  </ul>
+</section>
+
+<footer>
+  <span>Checked against an independent model, and against SQLite's own cache</span>
+  <a href="{{sources}}">Sources</a>
+  <a href="{{repo}}">Code on GitHub</a>
+</footer>
+</main>
+</body>
+</html>

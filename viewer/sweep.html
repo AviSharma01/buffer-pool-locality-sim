@@ -201,6 +201,15 @@ const MEASURES = {
   }
 };
 const $ = id => document.getElementById(id);
+/* Names a hosted copy of this page can set (site/build_site.py). Pages the CLI
+   writes carry none, so they keep the trace's own names. */
+const LABELS = (() => {
+  try {
+    return JSON.parse($("labels")?.textContent || "{}");
+  } catch {
+    return {};
+  }
+})();
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -626,9 +635,9 @@ function load(text) {
   state.at = state.half;
   const mem = memory(s.pages);
   /* a workload is generated, so there is no database file to name */
-  $("title").textContent = s.input === "trace" ? `${s.name}.db` : `${s.name} workload`;
+  $("title").textContent = LABELS.title || (s.input === "trace" ? `${s.name}.db` : `${s.name} workload`);
   $("sub").textContent = `${count(s.pages)} pages${mem ? ` (${mem})` : ""} · ${count(s.queries)} queries`;
-  document.title = `${s.name}: bpsim sweep`;
+  document.title = LABELS.title || `${s.name}: bpsim sweep`;
   $("cmd").textContent = s.command;
   $("drop").hidden = true;
   $("error").hidden = true;

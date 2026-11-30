@@ -466,6 +466,15 @@ const INFO = {
   arc: {name: "ARC", how: "adapts between recent and frequent"}
 };
 const $ = id => document.getElementById(id);
+/* Names a hosted copy of this page can set (site/build_site.py). Pages the CLI
+   writes carry none, so they keep the trace's own names. */
+const LABELS = (() => {
+  try {
+    return JSON.parse($("labels")?.textContent || "{}");
+  } catch {
+    return {};
+  }
+})();
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -565,7 +574,8 @@ const view = {
   at: -1, // the access shown; -1 before the first
   playing: false,
   raceId: 0, // bumped to cancel a running race or step animation
-  diskCells: {} // page -> its cell in the disk strip
+  diskCells: {}, // page -> its cell in the disk strip
+  linkTaken: false // the address's #step=...&open=... is read for the first run only
 };
 
 const speed = () => +$("speed").value;
@@ -607,18 +617,27 @@ function start(data) {
 
   const shown = comparePools();
   view.focus = ["pg", "innodb"].map(k => shown.find(p => kindOf(p) === k)).find(Boolean) || shown[0];
-  view.drawn = new Set();
+  const link = takeLink();
+  if (link.open) view.focus = link.open;
+  view.drawn = new Set((link.with || []).filter(p => p !== view.focus));
   view.mode = "step";
   view.at = -1;
 
   $("drop").hidden = true;
   $("error").hidden = true;
   $("app").hidden = false;
-  $("title").textContent = `${state.data.scenario}.db`;
+  $("title").textContent = LABELS.title || `${state.data.scenario}.db`;
+  if (LABELS.title) document.title = LABELS.title;
   const cap = Math.max(...state.data.runs.map(r => r.summary.read_ahead_cap));
-  $("sub").textContent =
-    `${state.data.queries.length} quer${state.data.queries.length === 1 ? "y" : "ies"} · ${state.accesses} page accesses · ${state.frames} frame${state.frames === 1 ? "" : "s"} · ` +
-    (cap ? `read-ahead up to ${cap} page${cap > 1 ? "s" : ""}` : "no read-ahead");
+  const queries = `${state.data.queries.length} quer${state.data.queries.length === 1 ? "y" : "ies"}`;
+  const frames = `${state.frames} frame${state.frames === 1 ? "" : "s"}`;
+  const pages = n => `${n} page${n > 1 ? "s" : ""}`;
+  const pool = `${frames} (${bytes(state.frames * state.data.page_size)})`;
+  $("sub").textContent = LABELS.hosted
+    ? `${queries} · ${state.accesses} page requests · buffer pool of ${pool} · ` +
+      (cap ? `prefetch up to ${pages(cap)}` : "no prefetch")
+    : `${queries} · ${state.accesses} page accesses · ${frames} · ` +
+      (cap ? `read-ahead up to ${pages(cap)}` : "no read-ahead");
   $("scrub").max = state.accesses - 1;
   const bad = state.data.runs.filter(r => !addsUp(r)).map(r => nameOf(r.policy));
   $("warn").hidden = !bad.length;
@@ -634,7 +653,25 @@ function start(data) {
   buildTimeline();
   setModeUI();
   $("howHint").hidden = seenHow();
-  jump(state.moments.length && state.moments[0].k > 0 ? state.moments[0].k - 1 : -1);
+  jump(link.at ?? (state.moments.length && state.moments[0].k > 0 ? state.moments[0].k - 1 : -1));
+}
+/* A link can open the page's own run at a step, on a pool, with others drawn
+   beside it: #step=32&open=lru&with=pg. Read once, so a run file dropped later
+   opens as usual. */
+function takeLink() {
+  if (view.linkTaken) return {};
+  view.linkTaken = true;
+  const q = new URLSearchParams(location.hash.slice(1));
+  const step = Number(q.get("step"));
+  return {
+    open: allPools().find(p => p === q.get("open")),
+    with: (q.get("with") || "").split(",").filter(p => allPools().includes(p)),
+    at: Number.isInteger(step) && step >= 1 && step <= state.accesses ? step - 1 : undefined
+  };
+}
+function bytes(n) {
+  if (n < 1 << 20) return `${Math.round(n / 1024).toLocaleString("en-US")} KB`;
+  return `${(n / (1 << 20)).toFixed(n < 10 << 20 ? 1 : 0)} MB`;
 }
 /* Everything derived from a run file that drawing and wording read. The
    walkthrough prepares its example the same way. */
