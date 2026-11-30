@@ -16,4 +16,4 @@ testpaths = ["tests"]
 pythonpath = ["."]
 
 [tool.ruff.lint.isort]
-known-first-party = ["capture", "workload"]
+known-first-party = ["capture", "workload", "build_site", "check_site"]

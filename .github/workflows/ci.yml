@@ -59,8 +59,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -r capture/requirements.txt
-      - run: ruff check --config capture/pyproject.toml capture verify
-      - run: ruff format --check --config capture/pyproject.toml capture verify
+      - run: ruff check --config capture/pyproject.toml capture verify site
+      - run: ruff format --check --config capture/pyproject.toml capture verify site
       - run: python -m pytest -q
         working-directory: capture
 
