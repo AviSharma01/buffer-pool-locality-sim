@@ -204,6 +204,9 @@ class _TraceFile(apsw.VFSFile):
         super().__init__("", name, flags)
 
     def xRead(self, amount: int, offset: int) -> bytes:
+        # Logged by the page the read starts in, whatever its length, so a short
+        # read of the file header (SQLite checks its change counter, at byte 24)
+        # counts as a read of page 1.
         if self._main:
             self._vfs.log.append(("r", offset // self._vfs.page_size + 1))
         return super().xRead(amount, offset)
@@ -761,7 +764,7 @@ _JUMPS = frozenset(
     "RowSetTest RowSetRead MustBeInt FkIfZero Program Init".split()
 )
 _NO_FALLTHROUGH = frozenset({"Goto", "Halt", "Return", "EndCoroutine"})
-_P2_IS_REGISTER = 0x02  # OPFLAG_P2ISREG on OpenRead/OpenWrite
+_P2_IS_REGISTER = 0x10  # OPFLAG_P2ISREG on OpenRead/OpenWrite (sqliteInt.h)
 
 
 def _scans(conn: apsw.Connection, sql: str, what: str, seconds: float) -> list[str]:
@@ -769,11 +772,15 @@ def _scans(conn: apsw.Connection, sql: str, what: str, seconds: float) -> list[s
 
     A cursor on a b-tree scans it when the program moves the cursor to its
     first or last entry (Rewind, Last) and steps it (Next, Prev) without ever
-    seeking, or counts the b-tree (Count). Cursors are matched to objects by
-    root page, so aliases do not matter. A Next or Prev that nothing reaches
-    (the min()/max() shortcut reads one entry, then jumps past it) is not a
-    step. The plan text is not used: it names aliases, and it calls some full
-    reads (an unindexed max(), an automatic index's build) searches."""
+    seeking, or counts the b-tree exactly (Count with P3 = 0; otherwise it is
+    an estimate). This is a heuristic: a loop that starts at one end may still
+    stop early (a LIMIT, an EXISTS), and SQLite's bytecode is not a stable
+    interface, which is why traces record the SQLite version. Cursors are
+    matched to objects by root page, so aliases do not matter. A Next or Prev
+    that nothing reaches (the min()/max() shortcut reads one entry, then jumps
+    past it) is not a step. The plan text is not used: it names aliases, and it
+    calls some full reads (an unindexed max(), an automatic index's build)
+    searches."""
     roots = {
         root: name
         for name, root in _run(
@@ -786,6 +793,8 @@ def _scans(conn: apsw.Connection, sql: str, what: str, seconds: float) -> list[s
     used: dict[int, set[str]] = {}
     order: list[str] = []
     for i, (addr, op, p1, p2, p3, _p4, p5, *_rest) in enumerate(program):
+        if op == "Count" and p3 != 0:
+            continue  # an estimate, not a read of every entry
         if op in ("OpenRead", "OpenWrite"):
             name[p1] = roots.get(p2) if p3 == 0 and not p5 & _P2_IS_REGISTER else None
             used[p1] = set()

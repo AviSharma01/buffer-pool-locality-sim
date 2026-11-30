@@ -23,6 +23,7 @@
   --bg:#f6f5f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f; --soft:#0000000a;
   --accent:#9a3412;
   --lru:#4b60c8; --pg:#3f7d4d; --innodb:#b47a12; --faint:#a29d95;
+  --sieve:#23838f; --s3fifo:#7d55b3; --arc:#b8485f;
   --panel:color-mix(in srgb,var(--ink) 4.5%,var(--bg)); --raised:color-mix(in srgb,var(--bg) 70%,#fff);
   --f-display:"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --f-body:"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -33,12 +34,14 @@
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
   --accent:#ec8a63; --lru:#8c9cf2; --pg:#86c08f; --innodb:#e5c15b; --faint:#77736c;
+  --sieve:#74c6d0; --s3fifo:#bba0e8; --arc:#ee98a8;
   --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
   --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
   --accent:#ec8a63; --lru:#8c9cf2; --pg:#86c08f; --innodb:#e5c15b; --faint:#77736c;
+  --sieve:#74c6d0; --s3fifo:#bba0e8; --arc:#ee98a8;
   --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
   color-scheme:dark;
 }
@@ -179,7 +182,10 @@ const POLICIES = {
   lru: {name: "LRU", colour: "--lru"},
   pg: {name: "PostgreSQL-style", colour: "--pg"},
   innodb: {name: "InnoDB-style", colour: "--innodb"},
-  opt: {name: "Optimal", colour: "--ink", floor: true}
+  opt: {name: "Optimal", colour: "--ink", floor: true},
+  sieve: {name: "SIEVE", colour: "--sieve"},
+  s3fifo: {name: "S3-FIFO", colour: "--s3fifo"},
+  arc: {name: "ARC", colour: "--arc"}
 };
 const MEASURES = {
   reads: {
@@ -231,7 +237,8 @@ const kindOf = p => p.split(":")[0];
 const SETTING = {
   old: v => `old ${v}%`,
   promote: v => (v === "any" ? "promoted on any re-use" : "promoted in a later query"),
-  ring: v => (v === "off" ? "no scan ring" : "scan ring")
+  ring: v => (v === "off" ? "no scan ring" : "scan ring"),
+  move: v => (v === "1" ? "moves after one hit" : `moves after ${v} hits`)
 };
 const settingsText = p =>
   p

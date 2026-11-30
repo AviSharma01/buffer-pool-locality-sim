@@ -33,8 +33,8 @@ TRACES = ["shop", "checkout", "growth", "growth-vacuum", "shop-vacuum"]
 FRAMES = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32]
 READ_AHEAD = ["auto", "off", "1", "3"]
 # Every policy, then each setting that changes how one works.
-POLICIES = ["fifo", "lru", "clock", "pg", "innodb", "opt"]
-POLICIES += ["pg:ring=off", "innodb:old=5", "innodb:old=95", "innodb:promote=any"]
+POLICIES = ["fifo", "lru", "clock", "pg", "innodb", "opt", "sieve", "s3fifo", "arc"]
+POLICIES += ["pg:ring=off", "innodb:old=5", "innodb:old=95", "innodb:promote=any", "s3fifo:move=1"]
 FIELDS = [
     "hits",
     "next_page_reads",

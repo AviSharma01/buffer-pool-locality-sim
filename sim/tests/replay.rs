@@ -340,9 +340,11 @@ fn checkout_trace_writes_a_page_it_never_read() {
 
 #[test]
 fn checkout_with_8_frames_separates_every_kind_of_policy() {
-    let hits: Vec<u64> = PolicyKind::ALL
-        .into_iter()
-        .map(|kind| checkout(kind, 8).hits)
+    // The six policies the design numbers were worked out for; the newer
+    // ones are checked against the independent model (verify/compare.py).
+    let hits: Vec<u64> = PolicyKind::ALL[..6]
+        .iter()
+        .map(|&kind| checkout(kind, 8).hits)
         .collect();
     // fifo, lru, clock, pg, innodb, opt
     assert_eq!(hits, [16, 18, 16, 22, 20, 28]);
@@ -654,7 +656,8 @@ fn load_any(name: &str) -> CapturedTrace {
 fn the_lru_curve_matches_the_engine_on_every_shipped_trace() {
     use bpsim::lru_curve::LruCurve;
     let small = ["shop", "shop-vacuum", "checkout", "growth", "growth-vacuum"];
-    for name in small.into_iter().chain(["oltp", "reports", "ranges"]) {
+    let workloads = ["oltp", "reports", "ranges", "warehouse"];
+    for name in small.into_iter().chain(workloads) {
         let captured = load_any(name);
         let pages = captured.page_count as usize;
         let sizes: Vec<usize> = if small.contains(&name) {

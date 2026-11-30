@@ -1,6 +1,6 @@
 # buffer-pool-locality-sim
 
-Replays real SQLite page reads through six buffer-pool eviction policies, to
+Replays real SQLite page reads through nine buffer-pool eviction policies, to
 see how much memory each one needs for the same work.
 
 ![Pages read from disk per query against pool size, for each policy](docs/sweep.png)
@@ -8,18 +8,20 @@ see how much memory each one needs for the same work.
 ## What it found
 
 <!-- findings:headline -->
-On `reports`, a workload with periodic full-table reports, InnoDB-style and PostgreSQL-style eviction read 16–30% fewer pages from disk than LRU with half the database in memory, and LRU needs 1.4–1.6× the memory to match. Without the reports, PostgreSQL-style is within 3% of LRU.
+With full-table scans in the mix (periodic reports, or decision-support queries), InnoDB-style and PostgreSQL-style eviction read 16–35% fewer pages from disk than LRU with half the database in memory, and SIEVE 25–40%; LRU needs 1.4–1.6× the memory to match them. Without full scans, including order processing, PostgreSQL-style is within 3% of LRU.
 <!-- /findings:headline -->
-Two more findings and the full numbers: [FINDINGS.md](FINDINGS.md).
+Three more findings, the full numbers and the sources: [FINDINGS.md](FINDINGS.md).
 
 ## How it works
 
 - `capture/` runs a scenario in SQLite through a VFS that logs every page read
   and write, and saves it as a trace.
 - `sim/` (Rust) replays the trace through FIFO, LRU, Clock, PostgreSQL-style
-  (clock sweep with a scan ring), InnoDB-style (midpoint insertion) and
-  Optimal, on a modelled SSD or HDD. A rule can be changed one at a time
-  (`--policy innodb:old=20`, `pg:ring=off`) to see what a saving comes from.
+  (clock sweep with a scan ring), InnoDB-style (midpoint insertion), SIEVE,
+  S3-FIFO, ARC and Optimal, on a modelled SSD or HDD. A rule can be changed
+  one at a time (`--policy innodb:old=20`, `pg:ring=off`) to see what a saving
+  comes from. What each policy follows, and where it differs, is in
+  [FINDINGS.md](FINDINGS.md#sources).
 - It writes either a sweep across pool sizes (above) or a viewer that steps
   through every access and explains each eviction (below).
 

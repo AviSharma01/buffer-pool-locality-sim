@@ -13,28 +13,35 @@
 //! variant, and wire it into `name`, `ALL` and `build` (and `id` and `set` if
 //! it has settings).
 
+mod arc;
 mod clock;
 mod fifo;
+mod ghost;
 mod innodb;
 mod list;
 mod lru;
 mod opt;
 mod pg;
+mod s3fifo;
+mod sieve;
 
 use std::fmt;
 use std::str::FromStr;
 
 use serde::Serialize;
 
+pub use arc::Arc;
 pub use clock::Clock;
 pub use fifo::Fifo;
 pub use innodb::InnoDb;
 pub use lru::Lru;
 pub use opt::Opt;
 pub use pg::Pg;
+pub use s3fifo::S3Fifo;
+pub use sieve::Sieve;
 
-use crate::FrameIdx;
 use crate::trace::Trace;
+use crate::{FrameIdx, PageId};
 
 /// What a policy may know about the access being served.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -45,6 +52,9 @@ pub struct Ctx {
     pub query: usize,
     /// See [`crate::trace::Access::scan`].
     pub scan: Option<u32>,
+    /// The page being used or placed: for a read-ahead, the page read ahead.
+    /// Policies that remember evicted pages (S3-FIFO, ARC) look it up.
+    pub page: PageId,
 }
 
 /// One thing a policy looked at or changed while serving an access.
@@ -69,9 +79,17 @@ pub enum Note {
     Promoted { frame: FrameIdx },
     /// InnoDB: touched again within the query that loaded it, so it stays old.
     StaysOld { frame: FrameIdx },
-    /// InnoDB: first use of a page that was read ahead. Its clock starts now,
-    /// so it stays old; a use in a later query would promote it.
+    /// First use of a page that was read ahead. InnoDB: its clock starts now,
+    /// so it stays old; a use in a later query would promote it. SIEVE,
+    /// S3-FIFO and ARC: it counts as the page's first use, so nothing changes.
     FirstUse { frame: FrameIdx },
+    /// S3-FIFO: hit enough in the small queue, so moved to main's head.
+    ToMain { frame: FrameIdx },
+    /// S3-FIFO and ARC: the page was evicted recently and remembered, so it
+    /// enters main (S3-FIFO) or T2 (ARC).
+    FromGhost { frame: FrameIdx },
+    /// ARC: used again, so moved from T1 to T2.
+    ToFrequent { frame: FrameIdx },
     /// InnoDB: the young/old boundary moved past `frame`.
     Relabeled { frame: FrameIdx, region: Region },
 }
@@ -92,6 +110,23 @@ pub enum Why {
     OldTail,
     /// OPT: needed furthest in the future (None = never again).
     FurthestNextUse { next_use: Option<usize> },
+    /// SIEVE: the hand reached it with its visited bit clear.
+    NotVisited,
+    /// S3-FIFO: tail of the small queue, not hit enough to move to main.
+    SmallTail { freq: u8 },
+    /// S3-FIFO: tail of the main queue, with its frequency at 0.
+    MainTail,
+    /// ARC: least recent page of T1 or T2; `remembered` if its id went to
+    /// that list's ghost list.
+    ListTail { list: ArcList, remembered: bool },
+}
+
+/// ARC's resident lists: T1 (used once since entering), T2 (used again).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArcList {
+    T1,
+    T2,
 }
 
 /// InnoDB's two LRU sublists.
@@ -128,6 +163,23 @@ pub enum FrameState {
     },
     Opt {
         next_use: Option<usize>,
+    },
+    /// `rank` counts from the tail.
+    Sieve {
+        visited: bool,
+        rank: usize,
+    },
+    /// `rank` counts from the tail of its queue (small or main).
+    #[serde(rename = "s3fifo")]
+    S3Fifo {
+        main: bool,
+        freq: u8,
+        rank: usize,
+    },
+    /// `rank` counts from the least recent end of its list.
+    Arc {
+        list: ArcList,
+        rank: usize,
     },
 }
 
@@ -167,8 +219,11 @@ pub trait Policy {
         self.on_load(frame, ctx, log);
     }
     /// Whether a miss should read ahead. `continues` is true when the missed
-    /// page follows the previous access to the same table or index (a stream,
-    /// as Linux and InnoDB detect one). By default that is the trigger.
+    /// page follows the previous access to the same table or index: a simple
+    /// stand-in for Linux's read-ahead trigger, which looks at the previous
+    /// read of the same file. (InnoDB's linear read-ahead instead waits until
+    /// most of a 64-page extent has been read in order.) By default that is
+    /// the trigger.
     fn reads_ahead(&self, _ctx: Ctx, continues: bool) -> bool {
         continues
     }
@@ -192,8 +247,8 @@ pub trait Policy {
     }
 }
 
-/// A policy and its settings. Only PostgreSQL-style and InnoDB-style have
-/// settings; each defaults to the policy as described in its own file.
+/// A policy and its settings. PostgreSQL-style, InnoDB-style and S3-FIFO
+/// have settings; each defaults to the policy as described in its own file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PolicyKind {
     Fifo,
@@ -202,6 +257,26 @@ pub enum PolicyKind {
     Pg(PgSettings),
     InnoDb(InnoDbSettings),
     Opt,
+    Sieve,
+    S3Fifo(S3FifoSettings),
+    Arc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct S3FifoSettings {
+    /// Hits a page needs in the small queue to move to main: 2 (the paper's
+    /// `freq > 1`) or 1.
+    pub move_at: u8,
+}
+
+impl S3FifoSettings {
+    pub const DEFAULT: Self = Self { move_at: 2 };
+}
+
+impl Default for S3FifoSettings {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -248,19 +323,22 @@ impl Default for InnoDbSettings {
 pub enum Promote {
     /// A use in a later query than the page's first use (the default).
     LaterQuery,
-    /// Any use after the first, in the same query or not; stands in for
-    /// innodb_old_blocks_time = 0.
+    /// Any use after the first, in the same query or not. (Not quite
+    /// innodb_old_blocks_time = 0, under which even the first access promotes.)
     AnyReuse,
 }
 
 impl PolicyKind {
-    pub const ALL: [PolicyKind; 6] = [
+    pub const ALL: [PolicyKind; 9] = [
         PolicyKind::Fifo,
         PolicyKind::Lru,
         PolicyKind::Clock,
         PolicyKind::Pg(PgSettings::DEFAULT),
         PolicyKind::InnoDb(InnoDbSettings::DEFAULT),
         PolicyKind::Opt,
+        PolicyKind::Sieve,
+        PolicyKind::S3Fifo(S3FifoSettings::DEFAULT),
+        PolicyKind::Arc,
     ];
 
     /// The policy's name, without its settings.
@@ -272,6 +350,9 @@ impl PolicyKind {
             PolicyKind::Pg(_) => "pg",
             PolicyKind::InnoDb(_) => "innodb",
             PolicyKind::Opt => "opt",
+            PolicyKind::Sieve => "sieve",
+            PolicyKind::S3Fifo(_) => "s3fifo",
+            PolicyKind::Arc => "arc",
         }
     }
 
@@ -291,6 +372,9 @@ impl PolicyKind {
                 if s.promote == Promote::AnyReuse {
                     id.push_str(":promote=any");
                 }
+            }
+            PolicyKind::S3Fifo(s) if s != S3FifoSettings::DEFAULT => {
+                id.push_str(&format!(":move={}", s.move_at));
             }
             _ => {}
         }
@@ -312,6 +396,9 @@ impl PolicyKind {
             PolicyKind::Pg(s) => Box::new(Pg::with(frames, s)),
             PolicyKind::InnoDb(s) => Box::new(InnoDb::with(frames, s)),
             PolicyKind::Opt => Box::new(Opt::new(frames, trace.next_use())),
+            PolicyKind::Sieve => Box::new(Sieve::new(frames)),
+            PolicyKind::S3Fifo(s) => Box::new(S3Fifo::with(frames, s)),
+            PolicyKind::Arc => Box::new(Arc::new(frames)),
         }
     }
 }
@@ -390,6 +477,17 @@ impl PolicyKind {
                 };
                 Ok(PolicyKind::InnoDb(s))
             }
+            (PolicyKind::S3Fifo(mut s), "move") => {
+                s.move_at = match value {
+                    "1" => 1,
+                    "2" => 2,
+                    _ => return Err(format!("s3fifo move must be 1 or 2, got {value:?}")),
+                };
+                Ok(PolicyKind::S3Fifo(s))
+            }
+            (PolicyKind::S3Fifo(_), _) => {
+                Err(format!("unknown s3fifo setting {key:?} (expected move)"))
+            }
             (PolicyKind::Pg(_), _) => Err(format!("unknown pg setting {key:?} (expected ring)")),
             (PolicyKind::InnoDb(_), _) => Err(format!(
                 "unknown innodb setting {key:?} (expected old, promote)"
@@ -402,6 +500,7 @@ impl PolicyKind {
 #[cfg(test)]
 pub(crate) mod test_util {
     use super::{Ctx, Log};
+    use crate::PageId;
 
     /// A plain (non-scan) access at trace position `pos` in query `query`.
     pub fn at(pos: usize, query: usize) -> Ctx {
@@ -409,6 +508,7 @@ pub(crate) mod test_util {
             pos,
             query,
             scan: None,
+            page: pos as PageId,
         }
     }
 
@@ -501,6 +601,9 @@ mod pin_tests {
             PolicyKind::Pg(s) => Box::new(Pg::with(8, s)),
             PolicyKind::InnoDb(s) => Box::new(InnoDb::with(8, s)),
             PolicyKind::Opt => Box::new(Opt::new(8, (0..20).map(|i| 30 - i).collect())),
+            PolicyKind::Sieve => Box::new(Sieve::new(8)),
+            PolicyKind::S3Fifo(s) => Box::new(S3Fifo::with(8, s)),
+            PolicyKind::Arc => Box::new(Arc::new(8)),
         };
         let mut l = log();
         for f in 0..8 {
@@ -510,6 +613,7 @@ mod pin_tests {
                     pos: f,
                     query: 0,
                     scan,
+                    page: f as PageId,
                 },
                 &mut l,
             );
@@ -528,6 +632,7 @@ mod pin_tests {
             "innodb:old=5",
             "innodb:old=95",
             "innodb:promote=any",
+            "s3fifo:move=1",
         ];
         let kinds = PolicyKind::ALL
             .into_iter()
@@ -538,6 +643,7 @@ mod pin_tests {
                     pos: 10,
                     query: 0,
                     scan,
+                    page: 99,
                 };
                 let first = primed(kind, scan).victim(ctx, None, &mut log());
                 let other = primed(kind, scan).victim(ctx, Some(first), &mut log());

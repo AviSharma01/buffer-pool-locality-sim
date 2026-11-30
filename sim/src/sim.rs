@@ -228,6 +228,7 @@ impl Simulator {
                 pos,
                 query: q,
                 scan: a.scan,
+                page: a.page,
             };
             let ms = self.access(a, ctx);
             self.metrics.ms += ms;

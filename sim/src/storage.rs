@@ -17,7 +17,7 @@
 //!
 //! A write-back is a separate random write request; it does not change where
 //! the read stream is. Figures are per 4 KB page, in milliseconds, from one
-//! datasheet per drive (sources in the comments). Real databases usually
+//! datasheet per drive (named in the comments). Real databases usually
 //! read through an operating-system file cache as well; that layer is not
 //! modelled, so every miss goes to the device.
 
@@ -103,7 +103,7 @@ impl StorageKind {
 
     pub fn profile(self) -> Profile {
         match self {
-            // Samsung 990 Pro datasheet, QD1: 22K random 4 KB reads/s
+            // Samsung 990 PRO datasheet (Rev 1.0, 2022), QD1: 22K random reads/s
             // (about 45 µs each) and 80K writes/s (about 12.5 µs; the drive's
             // cache absorbs them); 7,450 MB/s sequential, so 0.6 µs a page.
             // No head: reading further on costs a full request.
@@ -114,9 +114,11 @@ impl StorageKind {
                 write_request_ms: 0.012,
                 page_ms: 0.0006,
             },
-            // 7,200 rpm enterprise drive datasheet: average seek 8.5 ms read /
+            // Oracle's spec for its 8 TB 7,200 rpm drive (E64598, 2015): average
+            // seek 8.5 ms read /
             // 9.0 ms write, average rotational latency 4.17 ms, 195 MiB/s
-            // sustained (0.02 ms a page); QD1 random reads 78/s confirm about
+            // at the outer tracks (0.02 ms a page; 147 MiB/s at the inner);
+            // QD1 random reads 78/s confirm about
             // 12.8 ms a request. The 0.2 ms overhead for reading further on is
             // an assumption (the drive's own read-ahead cache serves it; the
             // nearest datasheet figure is a 0.25 ms single-track seek).

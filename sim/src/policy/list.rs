@@ -31,6 +31,10 @@ impl FrameList {
         self.len
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     pub fn contains(&self, frame: FrameIdx) -> bool {
         self.linked[frame]
     }

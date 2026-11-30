@@ -207,7 +207,12 @@ fn comparing_policies_writes_one_run_file_that_adds_up() {
 
     let runs = run_file["runs"].as_array().unwrap();
     let names: Vec<_> = runs.iter().map(|r| r["policy"].as_str().unwrap()).collect();
-    assert_eq!(names, ["fifo", "lru", "clock", "pg", "innodb", "opt"]);
+    assert_eq!(
+        names,
+        [
+            "fifo", "lru", "clock", "pg", "innodb", "opt", "sieve", "s3fifo", "arc"
+        ]
+    );
     for r in runs {
         let policy = r["policy"].as_str().unwrap();
         let summary = read_json(&run.join(policy).join("summary.json"));
@@ -405,7 +410,7 @@ fn rejects_bad_trace_arguments() {
         &["--trace", &trace, "--frames", "500"],
         "exceeds the trace's total pages",
     );
-    // 600 accesses x 100 frames x 6 policies is past the run file limit.
+    // 600 accesses x 100 frames x 9 policies is past the run file limit.
     let big = tiny_trace(&out_dir("big_trace"), 600, "1");
     assert_rejected(
         &["--trace", &big, "--frames", "100", "--policy", "all"],
@@ -760,7 +765,7 @@ fn a_default_sweep_runs_every_policy_from_8_frames_to_the_whole_database() {
         sweep["sizes"],
         serde_json::json!([8, 12, 16, 24, 32, 48, 64, 80])
     );
-    assert_eq!(sweep["points"].as_array().unwrap().len(), 6 * 8);
+    assert_eq!(sweep["points"].as_array().unwrap().len(), 9 * 8);
     assert_eq!(sweep["format"], "bpsim-sweep");
     assert!(
         sweep["command"]

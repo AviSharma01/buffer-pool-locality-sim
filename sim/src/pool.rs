@@ -88,6 +88,7 @@ impl BufferPool {
             .page_table
             .get(&requested)
             .expect("the requested page is loaded before its read-ahead");
+        let ctx = Ctx { page, ..ctx };
         let (f, evicted) = self.place(page, false, Some(pinned), ctx, log);
         self.policy.on_read_ahead(f, ctx, log);
         evicted

@@ -9,8 +9,9 @@ use serde::Serialize;
 pub enum ReadAhead {
     #[default]
     Off,
-    /// A quarter of the pool, at most 8 pages: real systems read ahead far
-    /// less than 1% of their pool, and a bigger share would flush this one.
+    /// A quarter of the pool, at most 8 pages: real systems read ahead a small
+    /// share of their pool (Linux 32 pages by default, InnoDB a 64-page extent:
+    /// under 1% of its default pool), and a bigger share would flush this one.
     Auto,
     /// Up to this many pages (still at most a quarter of the pool).
     Pages(u32),

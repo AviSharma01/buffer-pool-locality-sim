@@ -48,6 +48,14 @@ except ImportError:
 
 TRACE_DIR = compare.REPO / "traces"
 SETTINGS_RUN = "innodb,innodb:old=20,innodb:promote=any,pg:ring=off"
+NEW_RUN = "sieve,s3fifo,s3fifo:move=1,arc"
+# What each newer policy's open pool must say, to show it is drawn as itself.
+POOL_SAYS = {
+    "sieve": ["oldest: the hand walks this way", "visited since the hand last passed"],
+    "s3fifo": ["small ·", "A page hit twice in small moves to main"],
+    "s3fifo:move=1": ["small ·", "A page hit once in small moves to main"],
+    "arc": ["T1 ·", "A page used again moves to T2"],
+}
 
 
 def long_trace(work: Path) -> Path:
@@ -80,6 +88,8 @@ def runs(work: Path) -> list[tuple[str, Path, list[str]]]:
         ("shop, 1 frame", TRACE_DIR / "shop.trace.json", ["--policy", "all", "--frames", "1"]),
         ("shop, policies with settings", TRACE_DIR / "shop.trace.json",
          ["--policy", SETTINGS_RUN, "--frames", "8"]),
+        ("shop, SIEVE, S3-FIFO and ARC", TRACE_DIR / "shop.trace.json",
+         ["--policy", NEW_RUN, "--frames", "8"]),
     ]  # fmt: skip
     return out
 
@@ -205,6 +215,22 @@ def check_settings(page: Page, run: dict) -> list[str]:
         any_use = "Any use after the first moves one into young." in pool
         if p.startswith("innodb") and any_use != (p == "innodb:promote=any"):
             problems.append(f"{p}: the hint about promotion is wrong")
+    return problems
+
+
+def check_new_pools(page: Page, run: dict) -> list[str]:
+    """SIEVE, S3-FIFO and ARC are named, and each open pool is drawn and
+    explained as that policy (part way through, so the pools are full)."""
+    problems = []
+    page.evaluate("bpsim.jump(30)")
+    for r in run["runs"]:
+        p = r["policy"]
+        name = page.inner_text(f'#slist [data-p="{p}"]').splitlines()[0]
+        if name != name_of(p):
+            problems.append(f"score column names {p} {name!r}, expected {name_of(p)!r}")
+        page.click(f'#slist [data-p="{p}"] .sopen')
+        pool = page.inner_text("#pools .pool.focus")
+        problems += [f"{p}'s pool doesn't say {s!r}" for s in POOL_SAYS[p] if s not in pool]
     return problems
 
 
@@ -656,7 +682,7 @@ SWEEPS = [
      ["--trace", str(TRACE_DIR / "reports.trace.json.gz"), "--frames", "512,2048,4096",
       "--policy", "lru,innodb:old=20,innodb,innodb:promote=any,pg:ring=off,pg,opt"]),
 ]  # fmt: skip
-ORDER = ["fifo", "clock", "lru", "pg", "innodb", "opt"]  # as the page draws them
+ORDER = ["fifo", "clock", "lru", "pg", "innodb", "opt", "sieve", "s3fifo", "arc"]  # as drawn
 
 
 def drawn(policies: list[str]) -> list[str]:
@@ -756,6 +782,7 @@ def readout(page: Page) -> list[dict]:
 NAMES = {
     "fifo": "FIFO", "clock": "Clock", "lru": "LRU",
     "pg": "PostgreSQL-style", "innodb": "InnoDB-style", "opt": "Optimal",
+    "sieve": "SIEVE", "s3fifo": "S3-FIFO", "arc": "ARC",
 }  # fmt: skip
 
 
@@ -763,6 +790,7 @@ SETTINGS = {
     "old": lambda v: f"old {v}%",
     "promote": lambda v: "promoted on any re-use" if v == "any" else "promoted in a later query",
     "ring": lambda v: "no scan ring" if v == "off" else "scan ring",
+    "move": lambda v: "moves after one hit" if v == "1" else f"moves after {v} hits",
 }
 
 
@@ -997,6 +1025,8 @@ def main() -> int:
                 found = check_page(page, label, trace, run, width)
                 if args[1] == SETTINGS_RUN:
                     found += check_settings(page, run)
+                if args[1] == NEW_RUN:
+                    found += check_new_pools(page, run)
                 if i == 0:
                     found += check_how(page)
                     found += check_theme(page, scheme)

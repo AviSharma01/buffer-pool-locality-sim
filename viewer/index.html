@@ -325,6 +325,7 @@ summary b{font-weight:500;color:var(--ink)}
 .ticks i.hit{background:var(--hit);box-shadow:none}.ticks i.miss{background:var(--miss);box-shadow:none}
 
 .foot{max-width:100ch;font-size:12px;color:var(--muted)}
+.foot a{color:inherit;text-underline-offset:2px}
 #drop{max-width:520px;margin:18vh auto 0;padding:36px 24px;border:2px dashed var(--line);border-radius:12px;text-align:center;color:var(--ink-2)}
 #error{max-width:520px;margin:24px auto;padding:0 20px;color:var(--miss)}
 body.dragging #drop,body.dragging .app{outline:2px dashed var(--muted);outline-offset:6px}
@@ -452,13 +453,17 @@ body.dragging #drop,body.dragging .app{outline:2px dashed var(--muted);outline-o
 /* ---------- format, names and small helpers ---------- */
 const FORMAT = "bpsim-run",
   VERSION = 6;
+const SOURCES = "https://github.com/AviSharma01/buffer-pool-locality-sim/blob/main/FINDINGS.md#sources";
 const INFO = {
   fifo: {name: "FIFO", how: "oldest load out", textbook: true},
   lru: {name: "LRU", how: "least recent out"},
   clock: {name: "Clock", how: "second chance", textbook: true},
   pg: {name: "PostgreSQL-style", how: "usage counts + scan ring"},
   innodb: {name: "InnoDB-style", how: "midpoint insertion"},
-  opt: {name: "Optimal", how: "fewest misses, not always fastest"}
+  opt: {name: "Optimal", how: "fewest misses, not always fastest"},
+  sieve: {name: "SIEVE", how: "visited bits, pages never move"},
+  s3fifo: {name: "S3-FIFO", how: "small, main and ghost queues"},
+  arc: {name: "ARC", how: "adapts between recent and frequent"}
 };
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -474,7 +479,8 @@ const settingsOf = p => Object.fromEntries(p.split(":").slice(1).map(s => s.spli
 const SETTING = {
   old: v => `old ${v}%`,
   promote: v => (v === "any" ? "promoted on any re-use" : "promoted in a later query"),
-  ring: v => (v === "off" ? "no scan ring" : "scan ring")
+  ring: v => (v === "off" ? "no scan ring" : "scan ring"),
+  move: v => (v === "1" ? "moves after one hit" : `moves after ${v} hits`)
 };
 const settingsText = p =>
   Object.entries(settingsOf(p))
@@ -836,11 +842,11 @@ function buildHelp() {
   if (state.readsAhead)
     tip(
       "Read-ahead.",
-      'When a miss continues a table or index (its previous access was the page before), the pool also reads the next few pages of that table in the same request, up to a quarter of the pool. PostgreSQL-style reads ahead for scans instead, and only as far as its scan ring allows. Read-ahead pages enter cold: Clock leaves their bit clear, InnoDB-style puts them at the head of old and starts their clock at first use. Hits on them show as "read ahead". Requests count how often a query waited on the disk. Optimal never reads ahead, so others can beat its misses.'
+      'When a miss continues a table or index (its previous access was the page before), the pool also reads the next few pages of that table in the same request, up to a quarter of the pool. PostgreSQL-style reads ahead for scans instead, and only as far as its scan ring allows. Read-ahead pages enter cold: Clock leaves their bit clear; for PostgreSQL-style, SIEVE, S3-FIFO and ARC their first hit is the read\'s own use and adds nothing; InnoDB-style puts them at the head of old and starts their clock at first use. Hits on them show as "read ahead". Requests count how often a query waited on the disk. Optimal never reads ahead, so others can beat its misses.'
     );
   const mini = [];
   if (runsOf("pg").some(r => settingsOf(r.policy).ring !== "off"))
-    mini.push("the PostgreSQL-style scan ring is a quarter of the pool (real: 32 pages)");
+    mini.push("the PostgreSQL-style scan ring is a quarter of the pool (real: 32 pages in PostgreSQL 16 and 17)");
   if (runsOf("innodb").some(r => settingsOf(r.policy).promote !== "any"))
     mini.push("InnoDB-style promotes a page on a hit in a later query (real: after 1 second)");
   help.append(
@@ -855,6 +861,12 @@ function buildHelp() {
           : "")
     )
   );
+  const sources = el("a", "", "Sources");
+  sources.href = SOURCES;
+  sources.target = "_blank";
+  sources.rel = "noopener noreferrer";
+  help.append(el("p", "foot", "What each policy follows, and where it differs: "));
+  help.lastChild.append(sources, ".");
 }
 
 /* ---------- score column, pools on screen, timeline ---------- */
@@ -1263,11 +1275,29 @@ function describe(p, e) {
                     ? w.next_use == null
                       ? `evicts ${v}, never needed again`
                       : `evicts ${v}, needed last (read ${w.next_use + 1})`
-                    : `evicts ${v}`
+                    : w.kind === "not_visited"
+                      ? `evicts ${v}, not visited since the hand last passed`
+                      : w.kind === "small_tail"
+                        ? `evicts ${v} from the small queue's tail (${hits(w.freq)}), remembered`
+                        : w.kind === "main_tail"
+                          ? `evicts ${v} from main's tail, no hits left`
+                          : w.kind === "list_tail"
+                            ? `evicts ${v}, least recent in ${w.list.toUpperCase()}${w.remembered ? `, remembered in B${w.list.at(-1)}` : ""}`
+                            : `evicts ${v}`
       );
       if (vic.dirty) parts.push(`${v} was modified: written back first`);
     } else if (n.kind === "counted" && e.kind === "hit")
-      parts.push(p === "clock" ? "bit set" : `usage ${n.from} → ${n.to}`);
+      parts.push(
+        p === "clock" || p === "sieve"
+          ? `${p === "sieve" ? "visited" : "bit"} set`
+          : kindOf(p) === "s3fifo"
+            ? `hits ${n.from} → ${n.to}`
+            : `usage ${n.from} → ${n.to}`
+      );
+    else if (n.kind === "to_main") parts.push("hit enough in the small queue: moves to main");
+    else if (n.kind === "from_ghost")
+      parts.push(`evicted recently and remembered: enters ${p === "arc" ? "T2" : "main"}`);
+    else if (n.kind === "to_frequent") parts.push("used again: moves to T2");
     else if (n.kind === "joined_ring") parts.push("frame joins the scan's ring");
     else if (n.kind === "ring_busy") parts.push(`ring frame is hot (usage ${n.usage}), sweeps instead`);
     else if (n.kind === "inserted") parts.push("enters at the midpoint (old)");
@@ -1279,7 +1309,13 @@ function describe(p, e) {
       );
     else if (n.kind === "stays_old") parts.push("seen again in the same query: stays old");
     else if (n.kind === "first_use")
-      parts.push("first use of a page read ahead: stays old, its clock starts now");
+      parts.push(
+        kindOf(p) === "innodb"
+          ? "first use of a page read ahead: stays old, its clock starts now"
+          : kindOf(p) === "pg"
+            ? "first use of a page read ahead: its read already counted it"
+            : "first use of a page read ahead: counts as its first use"
+      );
   }
   if (e.kind === "hit" && p === "lru") parts.push("now most recent");
   if (e.kind === "hit" && kindOf(p) === "innodb" && !e.notes.length) parts.push("moves to the head");
@@ -1298,11 +1334,12 @@ function describe(p, e) {
 }
 
 /* ---------- drawing pools ---------- */
-function pips(n) {
+function pips(n, max = 5) {
   const d = el("span", "dots");
-  for (let i = 0; i < 5; i++) d.append(el("i", i < n ? "on" : ""));
+  for (let i = 0; i < max; i++) d.append(el("i", i < n ? "on" : ""));
   return d;
 }
+const hits = n => `${n} hit${n === 1 ? "" : "s"}`;
 function tile(f, at, touched, badge) {
   if (f.page == null) return el("div", "slot");
   const st = f.state,
@@ -1320,7 +1357,9 @@ function tile(f, at, touched, badge) {
   t.append(el("span", "pg", "p" + f.page));
   const b = el("span", "bd");
   if (st.kind === "pg") b.append(pips(st.usage));
+  else if (st.kind === "s3fifo") b.append(pips(st.freq, 3));
   else if (st.kind === "clock") b.textContent = st.referenced ? "●" : "";
+  else if (st.kind === "sieve") b.textContent = st.visited ? "●" : "";
   else if (badge === "next" && st.rank === 0) b.textContent = "next";
   else if (st.kind === "opt" && badge)
     b.textContent = st.next_use == null ? "never" : `in ${st.next_use - at}`;
@@ -1361,6 +1400,48 @@ function drawFocus(p, e, at, touched) {
     out.append(
       axisLine("needed soonest", "needed last: next out"),
       row([...live].sort((a, b) => key(a) - key(b)).concat(empty), at, hit, true)
+    );
+  } else if (kind === "sieve") {
+    const ordered = [...live].sort((a, b) => b.state.rank - a.state.rank),
+      d = row(ordered.concat(empty), at, hit),
+      handAt = e.hand == null ? -1 : ordered.indexOf(fr[e.hand]);
+    if (handAt >= 0 && ts >= 30) d.children[handAt].append(el("span", "handmark"));
+    out.append(
+      axisLine("newest", "oldest: the hand walks this way, then wraps"),
+      d,
+      el("div", "hint", "● visited since the hand last passed. A hit sets it; the hand clears it or evicts.")
+    );
+  } else if (kind === "s3fifo" || kind === "arc") {
+    const [a, b] = kind === "s3fifo" ? [false, true] : ["t1", "t2"],
+      key = kind === "s3fifo" ? "main" : "list",
+      by = v => live.filter(f => f.state[key] === v).sort((x, y) => y.state.rank - x.state.rank),
+      first = by(a),
+      second = by(b),
+      s = el("div", "split");
+    const grp = (label, fs) => {
+      const g = el("div", "grp");
+      g.append(el("span", "lbl", label), row(fs, at, hit));
+      return g;
+    };
+    const labels =
+      kind === "s3fifo"
+        ? [`main · ${second.length}`, `small · ${first.length}, new pages`]
+        : [`T2 · ${second.length}, used again`, `T1 · ${first.length}, used once`];
+    if (second.length) s.append(grp(labels[0], second));
+    s.append(
+      el("span", "mid"),
+      grp(`${labels[1]}${empty.length ? ` · ${empty.length} empty` : ""}`, first.concat(empty)),
+      el("span", "lbl", "tails: next out")
+    );
+    out.append(
+      s,
+      el(
+        "div",
+        "hint",
+        kind === "s3fifo"
+          ? `Dots: hits, 0 to 3. A page ${settingsOf(p).move === "1" ? "hit once" : "hit twice"} in small moves to main; an evicted page is remembered, and comes back into main.`
+          : "A page used again moves to T2. Evicted pages are remembered in B1 and B2, and their misses move T1's target size."
+      )
     );
   } else if (kind === "innodb") {
     const by = r => live.filter(f => f.state.region === r).sort((a, b) => b.state.rank - a.state.rank);

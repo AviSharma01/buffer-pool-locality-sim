@@ -12,8 +12,12 @@
 //!   sweeps for a frame and that frame takes the ring slot. The scan's own hits
 //!   only raise a count from 0 to 1, so a scan cannot make pages look hot.
 //!
-//! Miniature: the ring is a quarter of the pool (PostgreSQL: 32 frames, at most
-//! an eighth of shared_buffers) and lasts for one query.
+//! Miniature: the ring is a quarter of the pool (PostgreSQL 16 and 17: 32
+//! frames of 8 KB; 18: larger, grown for asynchronous I/O; always at most an
+//! eighth of shared_buffers) and lasts for one query (PostgreSQL: one scan).
+//!
+//! A page read ahead is used for the first time with the pin its read handed
+//! over (PostgreSQL's read streams), so that first use adds nothing.
 //!
 //! Setting `ring=off` turns the ring off, so a big scan sweeps and counts like
 //! any other access. PostgreSQL has no such switch; it shows what the ring does.
@@ -32,6 +36,9 @@ pub struct Pg {
     cursor: usize,
     ring_query: Option<usize>,
     settings: PgSettings,
+    /// Read ahead and not yet used: its first use is the pin the read handed
+    /// over, so it does not count again (PostgreSQL's read streams).
+    unused: Vec<bool>,
 }
 
 impl Pg {
@@ -48,6 +55,7 @@ impl Pg {
             ring: vec![None; ring_len],
             cursor: ring_len - 1,
             ring_query: None,
+            unused: vec![false; frames],
         }
     }
 
@@ -115,7 +123,12 @@ impl Pg {
 
 impl Policy for Pg {
     fn on_hit(&mut self, frame: FrameIdx, ctx: Ctx, log: &mut Log) {
-        let to = if self.ring_applies(ctx) {
+        let ring = self.ring_applies(ctx);
+        if std::mem::take(&mut self.unused[frame]) {
+            log.push(Note::FirstUse { frame });
+            return;
+        }
+        let to = if ring {
             self.usage[frame].max(1)
         } else {
             (self.usage[frame] + 1).min(MAX_USAGE)
@@ -123,7 +136,13 @@ impl Policy for Pg {
         self.set_usage(frame, to, log);
     }
 
+    fn on_read_ahead(&mut self, frame: FrameIdx, ctx: Ctx, log: &mut Log) {
+        self.on_load(frame, ctx, log);
+        self.unused[frame] = true;
+    }
+
     fn on_load(&mut self, frame: FrameIdx, ctx: Ctx, log: &mut Log) {
+        self.unused[frame] = false;
         self.usage[frame] = 0;
         self.set_usage(frame, 1, log);
         if self.ring_applies(ctx) {
@@ -195,6 +214,7 @@ mod tests {
             pos,
             query,
             scan: Some(pages),
+            page: 0,
         }
     }
 
@@ -264,6 +284,32 @@ mod tests {
             p.state(1),
             FrameState::Pg {
                 usage: 1,
+                in_ring: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_page_read_ahead_is_not_counted_again_on_its_first_use() {
+        let mut p = Pg::new(8);
+        let mut l = log();
+        p.on_load(0, at(0, 0), &mut l);
+        p.on_read_ahead(1, at(0, 0), &mut l);
+        l.take();
+        p.on_hit(1, at(1, 0), &mut l);
+        assert_eq!(l.take(), [Note::FirstUse { frame: 1 }]);
+        assert_eq!(
+            p.state(1),
+            FrameState::Pg {
+                usage: 1,
+                in_ring: false
+            }
+        );
+        p.on_hit(1, at(2, 1), &mut l);
+        assert_eq!(
+            p.state(1),
+            FrameState::Pg {
+                usage: 2,
                 in_ring: false
             }
         );

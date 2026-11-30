@@ -6,18 +6,24 @@
 //! - A new page enters at the head of the old sublist, not the head of the list,
 //!   so a page read once ages out from the tail without pushing young pages out.
 //! - An old page moves to the head of young only when touched again in a later
-//!   query. This stands in for innodb_old_blocks_time (1 s): a scan touches a
-//!   page several times in quick succession, and those touches must not count.
+//!   query. This stands in for innodb_old_blocks_time (1 s after the page's
+//!   first access): a scan touches a page several times in quick succession,
+//!   and those touches must not count.
 //! - A young page that is hit moves to the head of the list.
 //! - The victim is the tail of the list.
 //!
-//! Miniature: InnoDB has no old sublist until the list holds 512 pages and
-//! skips moving pages already in the youngest quarter; here the split applies
-//! from the first page and every young hit moves to the head.
+//! Miniature: InnoDB has no old sublist until the list holds 512 pages, keeps
+//! the boundary only to within 20 pages (and at least 25 young), inserts one
+//! place behind the old head, and does not move a young page until about a
+//! quarter of the pool has been evicted since it last reached the head. Here
+//! the split applies from the first page, the boundary is exact, a new page
+//! becomes the old head, and every young hit moves to the head.
 //!
 //! Settings: `old=N` makes the old sublist N% of the list (5 to 95, like
 //! innodb_old_blocks_pct); `promote=any` moves an old page up on any use
-//! after its first, in the same query or not (like innodb_old_blocks_time = 0).
+//! after its first, in the same query or not. That is not
+//! innodb_old_blocks_time = 0, which (once the pool has filled) promotes a
+//! page on its first access, the one that read it included.
 
 use super::list::FrameList;
 use super::{Ctx, FrameState, InnoDbSettings, Log, Note, Policy, Promote, Region, Why};
