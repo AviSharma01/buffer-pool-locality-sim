@@ -106,8 +106,8 @@ def check_front(page: str, numbers: dict[str, str]) -> list[str]:
         f"index.html: slot {{{{{s}}}}} left unfilled" for s in build_site.SLOT.findall(page)
     ]
     strip = re.findall(r'<ul class="strip".*?</ul>', page, re.S)
-    shown = re.findall(r"<b>(?:within )?([^<]+)</b>", strip[0]) if strip else []
-    want = [html.escape(numbers[k]) for k in ("scan_saving", "scan_memory", "no_scan_gap")]
+    shown = re.findall(r"<b>([^<]+)</b>", strip[0]) if strip else []
+    want = [html.escape(numbers[k]) for k in ("scan_saving", "scan_memory", "sieve_saving")]
     if shown != want:
         problems.append(f"index.html: headline numbers {shown}, findings say {want}")
     return problems

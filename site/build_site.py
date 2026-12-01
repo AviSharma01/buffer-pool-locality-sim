@@ -146,25 +146,22 @@ STOPS = [
 GOOGLE_FONTS = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque'
-    ":opsz,wght@12..96,600&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500"
-    '&display=swap">\n'
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4'
+    ":opsz,wght@8..60,400..700&family=Source+Sans+3:wght@400..600&family=Source+Code+Pro"
+    ':wght@400..500&display=swap">\n'
 )
-# Latin only, as Google serves it to an English page; other characters fall
-# back to the system font, as they do now.
-LATIN = (
-    "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,"
-    "U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
-)
+# Adobe's own WOFF2 releases, unchanged (github.com/adobe-fonts/source-serif,
+# source-sans, source-code-pro). Their licence reserves the name "Source", so a
+# subset (a modified version) couldn't be served under it; the originals can.
+# One variable file each; Source Serif 4 also varies its optical size, so
+# headings and text each get their own cut.
 FONT_FACES = [
     # family, file, weight
-    ("Bricolage Grotesque", "bricolage-grotesque.woff2", "200 800"),
-    ("Geist", "geist-400.woff2", "400"),
-    ("Geist", "geist-500.woff2", "500"),
-    ("Geist Mono", "geist-mono-400.woff2", "400"),
-    ("Geist Mono", "geist-mono-500.woff2", "500"),
+    ("Source Serif 4", "source-serif-4.woff2", "200 900"),
+    ("Source Sans 3", "source-sans-3.woff2", "200 900"),
+    ("Source Code Pro", "source-code-pro.woff2", "200 900"),
 ]
-FONT_LICENCES = ["OFL-bricolage-grotesque.txt", "OFL-geist.txt", "OFL-geist-mono.txt"]
+FONT_LICENCES = ["OFL-source-serif-4.txt", "OFL-source-sans-3.txt", "OFL-source-code-pro.txt"]
 THEMES = ("light", "dark")
 
 SCRIPT = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.S)
@@ -177,8 +174,7 @@ def font_css(prefix: str) -> str:
     """@font-face rules for the hosted fonts; prefix leads from the page to /fonts."""
     return "".join(
         f'@font-face{{font-family:"{family}";font-style:normal;font-weight:{weight};'
-        f'font-display:swap;src:url({prefix}fonts/{file}) format("woff2");'
-        f"unicode-range:{LATIN}}}\n"
+        f'font-display:swap;src:url({prefix}fonts/{file}) format("woff2")}}\n'
         for family, file, weight in FONT_FACES
     )
 

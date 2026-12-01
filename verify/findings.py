@@ -444,7 +444,7 @@ def claims(
     numbers = {
         "scan_saving": span(scans),
         "scan_memory": span(scan_mem, times),
-        "no_scan_gap": pg_gap,
+        "sieve_saving": span(sieve),
     }
     texts = {"summary": summary, "headline": headline, "limit": limit}
     return texts | {"site": json.dumps(numbers, ensure_ascii=False, indent=2) + "\n"}, failed

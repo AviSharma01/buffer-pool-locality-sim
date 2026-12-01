@@ -17,39 +17,40 @@
 <title>bpsim viewer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400..700&family=Source+Sans+3:wght@400..600&family=Source+Code+Pro:wght@400..500&display=swap">
 <style>
 :root{
-  --bg:#f6f5f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f; --soft:#0000000a;
-  --accent:#9a3412; --hit:#2f6b3c; --miss:#a3461f; --mark:#f3d27a66;
+  --bg:#f7f6f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f; --soft:#0000000a;
+  --rule:color-mix(in srgb,var(--ink) 82%,var(--bg));
+  --accent:#1f4f7a; --hit:#3f9a79; --hit-text:#2b7259; --miss:#9a3610; --mark:#f3d27a66;
   --o-schema:#7d7872; --free:#d9d5cd; --o0:#3f7d4d; --o1:#4b60c8; --o2:#b47a12; --o3:#8a4fb0; --o4:#17828a; --o5:#b8496a;
   --panel:color-mix(in srgb,var(--ink) 4.5%,var(--bg)); --raised:color-mix(in srgb,var(--bg) 70%,#fff);
-  --f-display:"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --f-body:"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --f-mono:"Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --f-display:"Source Serif 4", ui-serif, Georgia, serif;
+  --f-body:"Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono:"Source Code Pro", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme:light;
 }
 /* dark: the system's choice, unless the theme button picked one (data-theme on <html>) */
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
-  --accent:#ec8a63; --hit:#86c08f; --miss:#ec8a63; --mark:#e5c15b38;
+  --bg:#141413; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
+  --accent:#8db4dc; --hit:#338f70; --hit-text:#4fb393; --miss:#f5ad7d; --mark:#e5c15b38;
   --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
   --o-schema:#9b968f; --free:#3a3835; --o0:#86c08f; --o1:#8c9cf2; --o2:#e5c15b; --o3:#c29be0; --o4:#5fc4cc; --o5:#ee8fab;
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
-  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
-  --accent:#ec8a63; --hit:#86c08f; --miss:#ec8a63; --mark:#e5c15b38;
+  --bg:#141413; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
+  --accent:#8db4dc; --hit:#338f70; --hit-text:#4fb393; --miss:#f5ad7d; --mark:#e5c15b38;
   --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
   --o-schema:#9b968f; --free:#3a3835; --o0:#86c08f; --o1:#8c9cf2; --o2:#e5c15b; --o3:#c29be0; --o4:#5fc4cc; --o5:#ee8fab;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
 html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.5}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 .app{position:relative;max-width:1040px;margin:0 auto;padding:28px 20px 44px;display:flex;flex-direction:column;gap:20px}
-button,select{font-family:var(--f-body);font-size:12.5px;color:var(--ink);background:var(--panel);border:0;border-radius:999px;height:32px;padding:0 13px;cursor:pointer}
+button,select{font-family:var(--f-body);font-size:12.5px;color:var(--ink);background:var(--panel);border:0;border-radius:4px;height:32px;padding:0 13px;cursor:pointer}
 button:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 9%,var(--bg))}
 button:disabled{opacity:.35;cursor:default}
 button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -60,23 +61,23 @@ button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visi
 .name h1{font-family:var(--f-display);font-weight:600;font-size:22px;letter-spacing:-.01em;margin:0}
 .name span{font-size:12.5px;color:var(--muted)}
 .ctrl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.seg{display:inline-flex;background:var(--panel);border-radius:999px;padding:3px;margin-right:6px}
+.seg{display:inline-flex;background:var(--panel);border-radius:6px;padding:3px;margin-right:6px}
 .seg button{background:transparent;height:26px}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 #play{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:88px}
 #allBtn[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .icon{width:32px;padding:0}
-.warn{margin:0;padding:10px 14px;background:color-mix(in srgb,var(--miss) 10%,var(--bg));border-radius:12px;color:var(--miss);font-size:13px}
+.warn{margin:0;padding:10px 14px;background:color-mix(in srgb,var(--miss) 10%,var(--bg));border-radius:4px;color:var(--miss);font-size:13px}
 
 /* header tools, the walkthrough dialog */
 .tools{display:flex;align-items:center;gap:8px}
 .hint{font-size:12px;color:var(--accent)}
-dialog{border:0;border-radius:22px;padding:20px 24px 24px;width:min(660px,calc(100vw - 32px));max-height:86vh;overflow:auto;background:var(--bg);color:var(--ink);box-shadow:0 24px 70px rgba(0,0,0,.28)}
+dialog{border:0;border-radius:8px;padding:20px 24px 24px;width:min(660px,calc(100vw - 32px));max-height:86vh;overflow:auto;background:var(--bg);color:var(--ink);box-shadow:0 24px 70px rgba(0,0,0,.28)}
 dialog::backdrop{background:rgba(24,22,19,.45)}
 .dhead{display:flex;align-items:center;gap:10px;margin-bottom:4px}
 .dhead h2{font-family:var(--f-display);font-weight:600;font-size:20px;margin:0;flex:1}
 .dsub{margin:0 0 14px;font-size:12.5px;color:var(--muted)}
-#walk{display:flex;flex-direction:column;gap:6px;background:var(--panel);border-radius:18px;padding:16px 18px}
+#walk{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:6px;padding:16px 18px}
 #walk .fig{padding:8px 0 4px}
 #walk .said{font-size:18px}
 .walknav{display:flex;align-items:center;gap:8px;margin-top:8px}
@@ -96,7 +97,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 /* drawn pools beside the open one: a grid of small cards */
 #pools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 14px;align-content:start}
 #pools .pool.focus{grid-column:1 / -1;order:-1}
-#pools .pool:not(.focus){background:var(--raised);border-radius:12px;padding:9px 11px 10px;min-width:0}
+#pools .pool:not(.focus){border-top:1px solid var(--line);padding:9px 2px 10px;min-width:0}
 #pools .pool:not(.focus) .pname{font-size:12.5px}
 #pools .pool:not(.focus) .pname small{display:none}
 #pools .pool:not(.focus) .fig{padding-top:8px}
@@ -104,7 +105,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 
 /* the timeline kept in view: a slim bar while the full one is scrolled away */
 .dock{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(1180px,calc(100vw - 24px));z-index:20;
-  background:var(--bg);border-radius:16px;padding:8px 14px 10px;box-shadow:0 8px 28px rgba(0,0,0,.14),0 0 0 1px var(--line);transition:opacity .2s ease,transform .2s ease}
+  background:var(--bg);border-radius:8px;padding:8px 14px 10px;box-shadow:0 8px 28px rgba(0,0,0,.14),0 0 0 1px var(--line);transition:opacity .2s ease,transform .2s ease}
 .dock[hidden]{display:block;opacity:0;pointer-events:none;transform:translate(-50%,12px)}
 .dhead2{display:flex;align-items:baseline;gap:10px;font-size:11.5px;color:var(--muted);margin-bottom:4px}
 .dhead2 .r{margin-left:auto;font-variant-numeric:tabular-nums}
@@ -113,7 +114,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .dockwrap .tlhere{top:8px;bottom:-2px}
 .dmarks{position:absolute;left:0;right:0;top:0;height:10px;pointer-events:none}
 .dmarks .mk{position:absolute;top:0;transform:translateX(-4px)}
-.dmarks .mk i{display:block;width:7px;height:7px;border-radius:1.5px;transform:rotate(45deg);background:var(--o2)}
+.dmarks .mk i{display:block;width:7px;height:7px;border-radius:1.5px;transform:rotate(45deg);background:var(--accent)}
 .dmarks .mk.cur i{background:var(--accent)}
 .app{padding-bottom:84px}
 @media (prefers-reduced-motion:reduce){.dock{transition:none}.mk.gone{animation:none;opacity:0}}
@@ -154,16 +155,16 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .grid{display:grid;grid-template-columns:minmax(0,236px) minmax(0,1fr);grid-template-rows:auto 1fr;gap:16px;align-items:start;
   grid-template-areas:"score now" "score pool" "disk disk" "time time" "mem mem" "fold fold"}
 #score{grid-area:score}#now{grid-area:now}#pools{grid-area:pool}#disk{grid-area:disk}#tl{grid-area:time}#mem{grid-area:mem}#fold{grid-area:fold}
-.panel{background:var(--panel);border-radius:18px;padding:16px 18px;min-width:0}
+.panel{border-top:1px solid var(--rule);padding:14px 0 0;min-width:0}
 .phead{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;font-size:12px;color:var(--muted)}
 .phead .r{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
 
 /* score column: one row per pool; the open pool's row is raised */
 .slist{display:flex;flex-direction:column;gap:2px}
-.srow{position:relative;display:flex;align-items:center;border-radius:12px}
+.srow{position:relative;display:flex;align-items:center;border-radius:4px}
 .srow:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .srow.on{background:var(--raised)}
-.sopen{all:unset;box-sizing:border-box;flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 10px;padding:8px 4px 8px 10px;border-radius:12px;cursor:pointer}
+.sopen{all:unset;box-sizing:border-box;flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 10px;padding:8px 4px 8px 10px;border-radius:4px;cursor:pointer}
 .sopen:focus-visible,.sdraw:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 /* draw beside the open pool: a ring when off, a filled dot when on */
 .sdraw{all:unset;flex:none;width:18px;height:18px;margin:0 9px 0 6px;border-radius:50%;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 30%,transparent);cursor:pointer;display:flex;align-items:center;justify-content:center}
@@ -179,7 +180,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .srow.on .n{color:var(--ink);font-weight:500}
 .srow .h{font-family:var(--f-mono);font-size:13.5px;font-variant-numeric:tabular-nums;text-align:right}
 .srow .d{grid-column:1 / -1;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.place{position:absolute;right:8px;top:-7px;font-size:10.5px;padding:0 7px;border-radius:999px;background:var(--ink);color:var(--bg);opacity:0;transition:opacity .2s}
+.place{position:absolute;right:8px;top:-7px;font-size:10.5px;padding:0 6px;border-radius:3px;background:var(--ink);color:var(--bg);opacity:0;transition:opacity .2s}
 .place.on{opacity:1}
 .snote{font-size:11.5px;color:var(--muted);margin:10px 10px 0}
 
@@ -189,7 +190,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .caption b{font-family:var(--f-display);font-weight:600;font-size:15px;color:var(--ink-2)}
 .caption code{font-family:var(--f-mono);font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
 .said{font-size:20px;line-height:1.35;letter-spacing:-.005em;min-height:27px}
-.said .k{font-weight:500}.said .k.hit{color:var(--hit)}.said .k.miss{color:var(--miss)}
+.said .k{font-weight:500}.said .k.hit{color:var(--hit-text)}.said .k.miss{color:var(--miss)}
 .said code{font-family:var(--f-mono);font-size:17px}
 .why2{font-size:13px;color:var(--ink-2);min-height:20px}
 .moment{display:flex;align-items:baseline;gap:10px;font-size:13px;color:var(--ink-2);min-height:26px;flex-wrap:wrap}
@@ -200,8 +201,8 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 /* timeline: one cell per page request, for the open pool */
 .tlwrap{position:relative;touch-action:pan-y;cursor:ew-resize;user-select:none}
 .tlmarks{position:relative;height:20px}
-.tlmarks .mk{all:unset;cursor:pointer;position:absolute;bottom:4px;display:flex;align-items:center;gap:5px;transform:translateX(-5px);font-size:11px;color:var(--o2);white-space:nowrap}
-.tlmarks .mk i{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--o2);flex:none}
+.tlmarks .mk{all:unset;cursor:pointer;position:absolute;bottom:4px;display:flex;align-items:center;gap:5px;transform:translateX(-5px);font-size:11px;color:var(--accent);white-space:nowrap}
+.tlmarks .mk i{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--accent);flex:none}
 .tlmarks .mk.left{transform:translateX(calc(-100% + 5px));flex-direction:row-reverse}
 .tlmarks .mk.cur{color:var(--accent)}.tlmarks .mk.cur i{background:var(--accent)}
 .tlmarks .mk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -220,15 +221,22 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:11.5px;color:var(--muted)}
 .key span{display:inline-flex;align-items:center;gap:6px}
 .key i{flex:none}
-.key .kh,.key .ka,.key .kx{width:10px;height:10px;border-radius:3px}
-.key .kh{background:color-mix(in srgb,var(--hit) 75%,var(--bg))}
-.key .ka{box-shadow:inset 0 0 0 1.5px var(--hit);background:color-mix(in srgb,var(--hit) 30%,var(--bg))}
-.key .kx{background:color-mix(in srgb,var(--miss) 38%,var(--bg))}
-.key .km{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--o2)}
-.help{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:8px 36px;padding-top:14px;margin-top:4px;font-size:13px;color:var(--ink-2)}
-.help p{margin:0}
-.help b{font-weight:500;color:var(--ink)}
-.help .foot{grid-column:1 / -1}
+.key .kh,.key .ka,.key .kx{width:8px;border-radius:1.5px}
+.key .kx{height:14px;background:var(--miss)}
+.key .kh{height:8px;margin-top:6px;background:var(--hit)}
+.key .ka{height:8px;margin-top:6px;box-shadow:inset 0 0 0 1.5px var(--hit);background:color-mix(in srgb,var(--hit) 30%,var(--bg))}
+.key .km{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--accent)}
+.help{padding-top:6px;font-size:13.5px;color:var(--ink-2)}
+.help .glance{display:grid;grid-template-columns:5.5rem minmax(0,1fr);margin:0}
+.help dt,.help dd{margin:0;padding:8px 0;border-top:1px solid var(--line)}
+.help dt{font-weight:600;color:var(--ink)}
+.help .move{margin:10px 0 16px}
+.help .fold{border-top:1px solid var(--line)}
+.help .fold:last-child{border-bottom:1px solid var(--line)}
+.help summary{cursor:pointer;padding:9px 0;font-weight:600;color:var(--ink)}
+.help summary::marker{color:var(--muted)}
+.help .fold p{margin:0 0 10px;max-width:72ch}
+.help a{color:var(--accent)}
 
 /* pools */
 .pool{min-width:0}
@@ -239,8 +247,8 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .pool:not(.focus) .pname:hover span{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .fig{min-width:0;padding-top:12px}
 .tiles{display:flex;flex-wrap:wrap;gap:6px}
-.slot{position:relative;width:var(--ts);height:var(--ts);flex:none;border-radius:10px;background:color-mix(in srgb,var(--ink) 4%,transparent)}
-.tile{position:relative;width:var(--ts);height:var(--ts);flex:none;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+.slot{position:relative;width:var(--ts);height:var(--ts);flex:none;border-radius:4px;background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.tile{position:relative;width:var(--ts);height:var(--ts);flex:none;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   background:color-mix(in srgb,var(--c) 16%,var(--bg));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 45%,transparent);transition:transform .16s ease}
 .tile .pg{font-family:var(--f-mono);font-size:12px;line-height:1}
 .tile .bd{font-family:var(--f-mono);font-size:10px;color:var(--muted);display:flex;gap:2px;line-height:1;min-height:4px}
@@ -252,7 +260,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .tile.pulse{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 45%,transparent),0 0 0 4px color-mix(in srgb,var(--hit) 30%,transparent)}
 .tile.arrive{animation:arrive .32s ease-out}
 @keyframes arrive{from{opacity:.2;transform:scale(.86)}}
-.fig.small .tile,.fig.small .slot{border-radius:4px}
+.fig.small .tile,.fig.small .slot{border-radius:3px}
 .fig.small .tile .pg,.fig.small .tile .bd{display:none}
 .fig.small .tile.dirty::after{top:2px;right:2px;width:4px;height:4px}
 .dots{display:flex;gap:2px}.dots i{width:4px;height:4px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--ink-2)}
@@ -274,7 +282,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .handmark{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:6px solid var(--accent)}
 .say{font-size:12.5px;color:var(--ink-2);min-height:19px;line-height:19px;margin-top:8px}
 .say .k{font-weight:500;margin-right:8px}
-.say .k.hit{color:var(--hit)}.say .k.miss{color:var(--miss)}
+.say .k.hit{color:var(--hit-text)}.say .k.miss{color:var(--miss)}
 
 /* database file */
 .cells{display:grid;gap:7px 2px;padding-bottom:4px}
@@ -287,7 +295,7 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;font-size:11.5px;color:var(--muted)}
 .legend span{display:inline-flex;align-items:center;gap:5px}
 .legend i{width:8px;height:8px;border-radius:2px;background:var(--c)}
-.fly{position:absolute;z-index:5;left:0;top:0;width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-family:var(--f-mono);font-size:10px;
+.fly{position:absolute;z-index:5;left:0;top:0;width:28px;height:28px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-family:var(--f-mono);font-size:10px;
   background:color-mix(in srgb,var(--c) 25%,var(--bg));box-shadow:inset 0 0 0 1px var(--c);pointer-events:none}
 .fly.wb{box-shadow:inset 0 0 0 1px var(--accent);background:var(--bg)}
 
@@ -326,7 +334,7 @@ summary b{font-weight:500;color:var(--ink)}
 
 .foot{max-width:100ch;font-size:12px;color:var(--muted)}
 .foot a{color:inherit;text-underline-offset:2px}
-#drop{max-width:520px;margin:18vh auto 0;padding:36px 24px;border:2px dashed var(--line);border-radius:12px;text-align:center;color:var(--ink-2)}
+#drop{max-width:520px;margin:18vh auto 0;padding:36px 24px;border:2px dashed var(--line);border-radius:6px;text-align:center;color:var(--ink-2)}
 #error{max-width:520px;margin:24px auto;padding:0 20px;color:var(--miss)}
 body.dragging #drop,body.dragging .app{outline:2px dashed var(--muted);outline-offset:6px}
 
@@ -335,9 +343,9 @@ body.dragging #drop,body.dragging .app{outline:2px dashed var(--muted);outline-o
   .said{font-size:17px}
   .slist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #pools{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .dock{bottom:8px;padding:6px 10px 8px;border-radius:12px}
+  .dock{bottom:8px;padding:6px 10px 8px;border-radius:8px}
   dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;padding:16px}
-  .panel{padding:14px 14px;border-radius:16px}
+  .panel{padding:12px 0 0}
 }
 @media (prefers-reduced-motion: reduce){.tile,.place{transition:none}}
 </style>
@@ -832,78 +840,69 @@ function buildHelp() {
 
   const help = $("help");
   help.replaceChildren();
-  const tip = (lead, text) => {
-    const p = el("p");
-    p.append(el("b", "", lead + " "), text);
-    help.append(p);
+  /* Four rows to read the page by, one line on moving, then the detail in
+     folds (native <details>: keyboard and screen readers, no script). */
+  const glance = el("dl", "glance");
+  const row = (term, text) => glance.append(el("dt", "", term), el("dd", "", text));
+  row("Score", "Hits so far for each policy. Click a name to open its pool; click its dot to draw it beside.");
+  row("Pool", "What's in memory now, laid out the way this policy keeps it. The outlined page is the one this step asked for.");
+  row("Disk", "The database file in page order, coloured by table. The triangle marks the last page read.");
+  row("Timeline", "One cell per page request: a tall cell is a miss, a wait on the disk; a short one is a hit. Diamonds mark steps worth a look.");
+  help.append(glance);
+  help.append(
+    el("p", "move", "Drag the timeline or press ← → to move; click a query or a diamond to jump. Play pauses at each diamond.")
+  );
+  const fold = (title, ...paras) => {
+    const d = el("details", "fold");
+    d.append(el("summary", "", title));
+    for (const t of paras) d.append(typeof t === "string" ? el("p", "", t) : t);
+    help.append(d);
   };
-  tip(
-    "Pools.",
-    `Each pool serves the same ${state.accesses} page requests with ${state.frames} frame${state.frames === 1 ? "" : "s"} of memory. They differ only in what they evict. The score column shows each one's hits so far: click a pool to open it, or its dot to draw it beside the open one. Show all pools draws every one.`
-  );
-  tip(
-    "Timeline.",
-    "One cell per page request, for the open pool, grouped by query. Runs of misses are the pool waiting on the disk; a scan shows as a long stretch of them. Cells not reached yet are faded."
-  );
-  tip(
-    "Highlights.",
-    "The diamonds mark steps worth a look in the pools on screen: an eviction paid back, a page written back, read-ahead paying off, a scan, and, with two or more pools drawn, where they disagree. Play pauses on each. Drawing or removing a pool changes them: new ones glow briefly, and the timeline says how many came or went."
-  );
-  tip(
-    "Moving.",
-    "Drag on the timeline, or use the left and right arrow keys, to move through the requests. Click a query name or a diamond to jump."
-  );
-  tip(
-    "Memory over time.",
-    "Folded under the timeline: for each pool drawn, one lane per frame and one bar per page that stayed there, with dots for its hits. Point at a bar to name the page."
-  );
-  tip(
-    "Sound.",
-    "Off until you switch it on at the top. Then a soft pop confirms each change to the pools on screen, rising as a pool arrives and falling as one leaves (at most one every 2 seconds), and a short tune plays when a race is won."
-  );
-  tip(
-    "Disk.",
-    "The database file in page order, coloured by table. The open pool's current page is outlined; the triangle marks the last page it read, which is where the next read starts from."
-  );
   const P = state.profile;
-  tip(
-    "Time.",
+  fold(
+    "How time is counted",
     state.storage === "hdd"
-      ? `Rough time on a hard drive: ${fmtMs(P.hit_ms)} for a hit. A read after a jump (backwards, or the first) is a seek and half a turn of the platter: ${fmtMs(P.read_request_ms + P.page_ms)}. Reading further on is cheap, since the head is already moving that way: ${fmtMs(P.near_request_ms + P.page_ms)} for the next page plus ${fmtMs(P.page_ms)} for each page skipped (${fmtMs(P.near_request_ms)} of that is an assumed overhead). Writing a modified page back is a separate ${fmtMs(writeMs(P))}. Switch SSD and HDD at the top; what is cached stays the same.`
-      : `Rough time on an SSD: ${fmtMs(P.hit_ms)} for a hit, ${fmtMs(P.read_request_ms + P.page_ms)} for any read, wherever the page is (there is no head to move; some drives prefetch the next pages themselves, which is left out), and ${fmtMs(writeMs(P))} to write a modified page back (the drive's cache takes it). So on an SSD, layout only matters once pages are read in fewer, larger requests. Switch SSD and HDD at the top; what is cached stays the same.`
+      ? `Rough time on a hard drive: ${fmtMs(P.hit_ms)} for a hit. A read after a jump (backwards, or the first) is a seek and half a turn of the platter: ${fmtMs(P.read_request_ms + P.page_ms)}. Reading further on is cheap, since the head is already moving that way: ${fmtMs(P.near_request_ms + P.page_ms)} for the next page plus ${fmtMs(P.page_ms)} for each page skipped (${fmtMs(P.near_request_ms)} of that is an assumed overhead). Writing a modified page back is a separate ${fmtMs(writeMs(P))}.`
+      : `Rough time on an SSD: ${fmtMs(P.hit_ms)} for a hit, ${fmtMs(P.read_request_ms + P.page_ms)} for any read, wherever the page is (there is no head to move; some drives prefetch the next pages themselves, which is left out), and ${fmtMs(writeMs(P))} to write a modified page back (the drive's cache takes it). So on an SSD, layout only matters once pages are read in fewer, larger requests.`,
+    "Switch SSD and HDD at the top; what is cached stays the same."
   );
-  tip(
-    "Race.",
-    "With two or more pools drawn, Race replays them, each at the pace of its own time, on a squashed scale so hits stay visible next to slow reads. Optimal has the fewest misses, but not always the least time: it ignores what a miss costs. Pools can be drawn or removed while it runs; one drawn mid-race starts where its own pace would have it by then."
-  );
-  if (state.readsAhead)
-    tip(
-      "Read-ahead.",
-      'When a miss continues a table or index (its previous access was the page before), the pool also reads the next few pages of that table in the same request, up to a quarter of the pool. PostgreSQL-style reads ahead for scans instead, and only as far as its scan ring allows. Read-ahead pages enter cold: Clock leaves their bit clear; for PostgreSQL-style, SIEVE, S3-FIFO and ARC their first hit is the read\'s own use and adds nothing; InnoDB-style puts them at the head of old and starts their clock at first use. Hits on them show as "read ahead". Requests count how often a query waited on the disk. Optimal never reads ahead, so others can beat its misses.'
+  if (state.readsAhead) {
+    const word = LABELS.hosted ? "Prefetch" : "Read-ahead";
+    fold(
+      word,
+      "When a miss continues a table or index (its previous access was the page before), the pool also reads the next few pages of that table in the same request, up to a quarter of the pool. PostgreSQL-style reads ahead for scans instead, and only as far as its scan ring allows.",
+      "Pages read ahead enter cold: Clock leaves their bit clear; for PostgreSQL-style, SIEVE, S3-FIFO and ARC their first hit is the read's own use and adds nothing; InnoDB-style puts them at the head of old and starts their clock at first use. Hits on them show as \"read ahead\". Requests count how often a query waited on the disk. Optimal never reads ahead, so others can beat its misses."
     );
+  }
+  fold(
+    "Highlights, race, sound and memory over time",
+    "Highlights: the diamonds mark steps worth a look in the pools on screen: an eviction paid back, a page written back, read-ahead paying off, a scan, and, with two or more pools drawn, where they disagree. Drawing or removing a pool changes them: new ones glow briefly, and the timeline says how many came or went.",
+    "Race: with two or more pools drawn, Race replays them, each at the pace of its own time, on a squashed scale so hits stay visible next to slow reads. Optimal has the fewest misses, but not always the least time: it ignores what a miss costs. Pools can be drawn or removed while it runs; one drawn mid-race starts where its own pace would have it by then.",
+    "Sound: off until you switch it on at the top. Then a soft pop confirms each change to the pools on screen, rising as a pool arrives and falling as one leaves (at most one every 2 seconds), and a short tune plays when a race is won.",
+    "Memory over time: folded under the timeline. For each pool drawn, one lane per frame and one bar per page that stayed there, with dots for its hits. Point at a bar to name the page."
+  );
   const mini = [];
   if (runsOf("pg").some(r => settingsOf(r.policy).ring !== "off"))
     mini.push("the PostgreSQL-style scan ring is a quarter of the pool (real: 32 pages in PostgreSQL 16 and 17)");
   if (runsOf("innodb").some(r => settingsOf(r.policy).promote !== "any"))
     mini.push("InnoDB-style promotes a page on a hit in a later query (real: after 1 second)");
-  help.append(
-    el(
-      "p",
-      "foot",
-      `Page reads were captured from SQLite ${state.data.sqlite_version} and replayed through miniature policies` +
-        (mini.length ? `: ${mini.join("; ")}` : "") +
-        ". Every pool sees SQLite's reads; another database would read different pages for the same query. Times come from one datasheet per drive (a Samsung 990 Pro SSD, a 7,200 rpm enterprise hard drive); the operating system's file cache and overlapping I/O with work are left out. Requests are timed one after another; a real SSD serves several at once, so its gain from fewer, larger requests is if anything larger than shown. The layout is SQLite's: tables share one file page by page." +
-        (state.readsAhead
-          ? " Read-ahead here is a simple rule (two pages of a table in a row; scans for PostgreSQL-style); real InnoDB reads a whole 64-page extent once 56 of its pages were read in order, and would not read ahead tables this small at all."
-          : "")
-    )
+  const sources = el("p");
+  const link = el("a", "", "Sources");
+  link.href = SOURCES;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  sources.append("What each policy follows, and where it differs: ", link, ".");
+  fold(
+    "Where this differs from real systems",
+    `Page reads were captured from SQLite ${state.data.sqlite_version} and replayed through miniature policies` +
+      (mini.length ? `: ${mini.join("; ")}` : "") +
+      ". Every pool sees SQLite's reads; another database would read different pages for the same query.",
+    "Times come from one datasheet per drive (a Samsung 990 Pro SSD, a 7,200 rpm enterprise hard drive); the operating system's file cache and overlapping I/O with work are left out. Requests are timed one after another; a real SSD serves several at once, so its gain from fewer, larger requests is if anything larger than shown. The layout is SQLite's: tables share one file page by page." +
+      (state.readsAhead
+        ? " Read-ahead here is a simple rule (two pages of a table in a row; scans for PostgreSQL-style); real InnoDB reads a whole 64-page extent once 56 of its pages were read in order, and would not read ahead tables this small at all."
+        : ""),
+    sources
   );
-  const sources = el("a", "", "Sources");
-  sources.href = SOURCES;
-  sources.target = "_blank";
-  sources.rel = "noopener noreferrer";
-  help.append(el("p", "foot", "What each policy follows, and where it differs: "));
-  help.lastChild.append(sources, ".");
 }
 
 /* ---------- score column, pools on screen, timeline ---------- */
@@ -1193,16 +1192,21 @@ function drawStrip(cv, H) {
     cw = W / N,
     at = view.mode === "race" ? N - 1 : view.at;
   const later = i => (i > at ? 0.3 : 1);
+  /* Misses stand full height, hits are shorter: the strip reads by shape as
+     well as colour (greyscale, print, colour blindness). */
+  const low = Math.round(H * 0.45);
   if (cw >= 1) {
     const gap = cw >= 4 ? 1.5 : 0,
-      r = Math.min(3, Math.max(0, (cw - gap) / 3));
+      r = Math.min(2, Math.max(0, (cw - gap) / 3));
     for (let i = 0; i < N; i++) {
       const e = evs[i],
         x = i * cw,
-        w = Math.max(1, cw - gap);
+        w = Math.max(1, cw - gap),
+        y = e.kind === "hit" ? H - low : 0,
+        h = H - y;
       g.beginPath();
-      if (g.roundRect) g.roundRect(x, 0, w, H, r);
-      else g.rect(x, 0, w, H);
+      if (g.roundRect) g.roundRect(x, y, w, h, r);
+      else g.rect(x, y, w, h);
       if (e.kind === "hit" && e.read_ahead_hit) {
         g.globalAlpha = 0.3 * later(i);
         g.fillStyle = hit;
@@ -1213,13 +1217,13 @@ function drawStrip(cv, H) {
           g.lineWidth = 1.5;
           g.setLineDash(cw >= 9 ? [3, 2] : []);
           g.beginPath();
-          if (g.roundRect) g.roundRect(x + 0.75, 0.75, w - 1.5, H - 1.5, r);
-          else g.rect(x + 0.75, 0.75, w - 1.5, H - 1.5);
+          if (g.roundRect) g.roundRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, r);
+          else g.rect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
           g.stroke();
           g.setLineDash([]);
         }
       } else {
-        g.globalAlpha = (e.kind === "hit" ? 0.75 : e.read ? 0.38 : 0.2) * later(i);
+        g.globalAlpha = (e.kind === "hit" || e.read ? 1 : 0.2) * later(i);
         g.fillStyle = e.kind === "hit" ? hit : e.read ? miss : muted;
         g.fill();
       }
@@ -1232,12 +1236,11 @@ function drawStrip(cv, H) {
       for (let i = a; i < b; i++) if (evs[i].kind === "hit") h++;
       const share = h / (b - a),
         fade = later(a);
-      g.globalAlpha = 0.38 * fade;
+      g.globalAlpha = fade;
       g.fillStyle = miss;
       g.fillRect(x, 0, 1, H * (1 - share));
-      g.globalAlpha = 0.75 * fade;
       g.fillStyle = hit;
-      g.fillRect(x, H * (1 - share), 1, H * share);
+      g.fillRect(x, H - low * share, 1, low * share);
     }
   }
   g.globalAlpha = 1;

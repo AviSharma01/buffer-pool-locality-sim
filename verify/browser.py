@@ -138,14 +138,36 @@ def check_page(page: Page, label: str, trace: Path, run: dict, width: int) -> li
             problems.append("the disk strip marks more than one read head")
         if not page.inner_text("#pos").startswith(f"{at + 1} of "):
             problems.append(f"the timeline says {page.inner_text('#pos')!r} at access {at + 1}")
-    painted = page.evaluate(
-        """() => { const c = document.getElementById('tlCanvas');
-        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-        let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
-        return n / (d.length / 4); }"""
+    # Each request's cell, against the run: painted at the bottom, and at the
+    # top exactly when it's a miss (misses stand full height, hits are short);
+    # cells reached so far at full strength, but for hits on pages read ahead
+    # (outlined) and pages only written (faint). Dense strips (under 2 pixels a
+    # request) draw shares instead.
+    wrong = page.evaluate(
+        """() => { const c = document.getElementById('tlCanvas'), g = c.getContext('2d');
+        const ev = state.byPolicy[view.focus].events, N = ev.length, at = bpsim.at();
+        if (c.width / N < 2) return null;
+        const alpha = (x, y) => g.getImageData(x, y, 1, 1).data[3], wrong = [];
+        for (let i = 0; i < N; i++) {
+          const x = Math.floor((i + 0.4) * c.width / N), e = ev[i];
+          const bottom = alpha(x, c.height - 2), top = alpha(x, 1);
+          const solid = i <= at && !e.read_ahead_hit && (e.kind === 'hit' || e.read);
+          const badShape = (top > 0) === (e.kind === 'hit');
+          if (!bottom || badShape || (solid && bottom < 230)) wrong.push(i + 1);
+        }
+        return wrong; }"""
     )
-    if painted < 0.5:
-        problems.append(f"the timeline strip is mostly blank ({painted:.0%} painted)")
+    if wrong:
+        problems.append(f"timeline cells {wrong[:5]} don't match their hit or miss by shape")
+    elif wrong is None:
+        painted = page.evaluate(
+            """() => { const c = document.getElementById('tlCanvas');
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+            return n / (d.length / 4); }"""
+        )
+        if painted < 0.3:
+            problems.append(f"the timeline strip is mostly blank ({painted:.0%} painted)")
     page.evaluate("() => { document.getElementById('fold').open = true; }")
     overflow = page.evaluate("() => document.documentElement.scrollWidth")
     if overflow > width:
@@ -999,8 +1021,12 @@ def check_sweeps(browser, work: Path) -> tuple[int, list[str]]:  # noqa: ANN001
 
 
 def main() -> int:
-    if not compare.SIM.is_file():
-        print(f"build the engine first: cd sim && cargo build --release ({compare.SIM} missing)")
+    # Rebuild first, like the other checks, so an edited viewer isn't tested
+    # through a stale binary (the viewer is built into the engine).
+    try:
+        compare.build()
+    except FileNotFoundError as e:
+        print(e)
         return 2
     problems: list[str] = []
     checked = 0

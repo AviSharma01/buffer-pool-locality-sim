@@ -89,7 +89,7 @@ def test_good_numbers_pass() -> None:
     assert json.loads(texts["site"]) == {
         "scan_saving": "22–30%",
         "scan_memory": "0.8×",
-        "no_scan_gap": "2%",
+        "sieve_saving": "35%",
     }, "the front page shows the headline's own numbers"
 
 

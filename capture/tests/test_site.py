@@ -42,6 +42,27 @@ def test_fonts_are_hosted_not_fetched() -> None:
         assert "Open Font License" in (build_site.FONTS / file).read_text()
 
 
+# Adobe's releases, unchanged: their licence reserves the name "Source", which a
+# modified copy (a subset, say) may not use. From github.com/adobe-fonts at
+# source-serif 80d3f88 (WOFF2/VAR/SourceSerif4Variable-Roman.ttf.woff2),
+# source-sans 87b37a2 (WOFF2/VF/SourceSans3VF-Upright.ttf.woff2) and
+# source-code-pro 803b7e2 (WOFF2/VF/SourceCodeVF-Upright.ttf.woff2).
+ADOBE = {
+    "source-serif-4.woff2": "940a76eda1388de39d38c8e7a79bf6ea058a387faee0a9f33c8d25c6ba05e1be",
+    "source-sans-3.woff2": "5f16566f7a40d39b339ad26be151fa5a1ab1f0c2574c7a2e619765584a1acbd8",
+    "source-code-pro.woff2": "d95dc751b4d82141259f5c00c9838addaadd3b4eac30dd7db4a0da4921d77792",
+}
+
+
+def test_the_fonts_are_adobes_originals_with_their_licences() -> None:
+    assert {file for _, file, _ in build_site.FONT_FACES} == set(ADOBE)
+    for file, digest in ADOBE.items():
+        assert hashlib.sha256((build_site.FONTS / file).read_bytes()).hexdigest() == digest, file
+    for file in build_site.FONT_LICENCES:
+        text = (build_site.FONTS / file).read_text()
+        assert "Adobe" in text and "Reserved Font Name" in text and "Open Font License" in text
+
+
 def test_the_policy_allows_exactly_the_pages_own_code() -> None:
     out = build_site.harden(PAGE, "../")
     policy = check_site.META.search(out)["policy"]
@@ -109,10 +130,10 @@ def test_the_front_page_refuses_a_missing_or_unknown_slot() -> None:
 
 
 def test_the_front_page_shows_the_checked_numbers() -> None:
-    numbers = {"scan_saving": "16–35%", "scan_memory": "1.4–1.6×", "no_scan_gap": "3%"}
+    numbers = {"scan_saving": "16–35%", "scan_memory": "1.4–1.6×", "sieve_saving": "25–40%"}
     good = (
         '<ul class="strip"><li><b>16–35%</b></li><li><b>1.4–1.6×</b></li>'
-        "<li><b>within 3%</b></li></ul>"
+        "<li><b>25–40%</b></li></ul>"
     )
     assert check_site.check_front(good, numbers) == []
     stale = good.replace("1.4–1.6×", "1.5×")
@@ -160,9 +181,43 @@ def test_the_file_check_wants_exactly_the_site(tmp_path: Path) -> None:
         (tmp_path / name).write_text("x")
     assert check_site.check_files(tmp_path) == []
     (tmp_path / "secret.txt").write_text("x")
-    (tmp_path / "fonts" / "geist-400.woff2").unlink()
+    (tmp_path / "fonts" / "source-sans-3.woff2").unlink()
     (tmp_path / "shop" / "index.html").write_text("x" * (check_site.PAGE_LIMIT + 1))
     problems = check_site.check_files(tmp_path)
     assert "unexpected file: secret.txt" in problems
-    assert "missing file: fonts/geist-400.woff2" in problems
+    assert "missing file: fonts/source-sans-3.woff2" in problems
     assert any(p.startswith("shop/index.html:") and "over" in p for p in problems)
+
+
+def lightness(hex_colour: str) -> tuple[float, float]:
+    """WCAG relative luminance and CIELAB L* (0 to 100) of an sRGB colour."""
+    rgb = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return y, 116 * y ** (1 / 3) - 16 if y > 0.008856 else 903.3 * y
+
+
+def contrast(a: str, b: str) -> float:
+    hi, lo = sorted((lightness(a)[0], lightness(b)[0]), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def tokens(page: str) -> list[dict[str, str]]:
+    """The colour tokens of each theme block (light first, then dark)."""
+    blocks = re.findall(r"\{([^{}]*--bg:#[0-9a-f]{6}[^{}]*)\}", page)
+    return [dict(re.findall(r"--([a-z0-9-]+):(#[0-9a-f]{6})\b", b)) for b in blocks]
+
+
+@pytest.mark.parametrize("page", ["viewer/index.html", "viewer/sweep.html", "site/index.html"])
+def test_colours_stay_readable_for_everyone(page: str) -> None:
+    themes = tokens((REPO / page).read_text())
+    assert len(themes) == 3, "light, dark by the system, dark by the button"
+    for t in themes:
+        for name in ("ink", "ink-2", "muted", "accent", "hit-text"):
+            if name in t:
+                assert contrast(t[name], t["bg"]) >= 4.5, f"{page}: text --{name} too faint"
+        if "hit" in t:
+            for name in ("hit", "miss"):
+                assert contrast(t[name], t["bg"]) >= 3, f"{page}: --{name} too faint to see"
+            # Apart by lightness, not only hue, so colour-blind readers tell them apart.
+            assert abs(lightness(t["hit"])[1] - lightness(t["miss"])[1]) >= 10, page

@@ -13,57 +13,62 @@
 <style>
 :root{
   color-scheme:light dark;
-  --bg:#f6f5f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f;
-  --accent:#9a3412;
-  --panel:color-mix(in srgb,var(--ink) 4.5%,var(--bg)); --raised:color-mix(in srgb,var(--bg) 70%,#fff);
-  --f-display:"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --f-body:"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bg:#f7f6f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f;
+  --rule:color-mix(in srgb,var(--ink) 82%,var(--bg)); --accent:#1f4f7a;
+  --f-display:"Source Serif 4", ui-serif, Georgia, serif;
+  --f-body:"Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --accent:#ec8a63;
-  --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
+  --bg:#141413; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --accent:#8db4dc;
 }}
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --accent:#ec8a63;
-  --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
+  --bg:#141413; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --accent:#8db4dc;
 }
 :root[data-theme="light"]{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body);-webkit-font-smoothing:antialiased}
-main{max-width:58rem;margin:0 auto;padding:56px 24px 40px;display:flex;flex-direction:column;gap:28px}
-a{color:inherit;text-underline-offset:3px}
-a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
-.eyebrow{margin:0;font-size:13px;color:var(--muted)}
-h1{margin:6px 0 10px;font:600 clamp(26px,4.2vw,38px)/1.15 var(--f-display);letter-spacing:-.01em}
-.lede{margin:0;max-width:40rem;color:var(--ink-2);font-size:16px}
-.strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
-.strip li{background:var(--panel);border-radius:14px;padding:14px 16px}
-.strip b{display:block;font:600 24px/1.2 var(--f-display)}
-.strip span{display:block;margin-top:4px;font-size:13px;line-height:1.45;color:var(--ink-2)}
-.note{margin:-16px 0 0;font-size:12.5px;color:var(--muted)}
-.note.after{margin:10px 0 0}
-h2{margin:0 0 12px;font:600 19px/1.3 var(--f-display)}
-.stops{display:flex;flex-direction:column;gap:12px;margin:0;padding:0;list-style:none}
-.stop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,19rem);gap:20px;align-items:center;
-  background:var(--raised);border-radius:18px;padding:18px 20px;box-shadow:0 0 0 1px var(--line)}
-.stop .n{margin:0;font-size:12.5px;color:var(--accent)}
-.stop h3{margin:2px 0 6px;font:500 17px/1.35 var(--f-body)}
-.stop p{margin:0;color:var(--ink-2);font-size:14.5px}
-.stop .go{display:inline-block;margin-top:10px;font-weight:500;color:var(--accent)}
-.stop picture,.stop img{display:block;width:100%;height:auto;border-radius:10px}
-.stop img{box-shadow:0 0 0 1px var(--line)}
-.findings{margin:0;padding-left:1.3em;color:var(--ink-2)}
-.findings li{margin:4px 0}
-.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:8px;margin:0;padding:0;list-style:none}
-.pages a{display:block;background:var(--panel);border-radius:12px;padding:10px 14px;text-decoration:none}
-.pages b{display:block;font-weight:500}
-.pages span{display:block;font-size:13px;color:var(--muted)}
-footer{border-top:1px solid var(--line);padding-top:16px;font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 18px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--f-body);font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased}
+main{max-width:56rem;margin:0 auto;padding:64px 24px 48px;display:flex;flex-direction:column;gap:36px}
+a{color:var(--accent);text-underline-offset:3px;text-decoration-thickness:1px}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
+.eyebrow{margin:0;font-size:13.5px;color:var(--muted);letter-spacing:.01em}
+h1{margin:8px 0 12px;font:600 clamp(28px,4.4vw,42px)/1.12 var(--f-display);letter-spacing:-.012em;max-width:30ch}
+.lede{margin:0;max-width:38rem;color:var(--ink-2);font-size:17px}
+.strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0;list-style:none;
+  border-top:1.5px solid var(--rule);border-bottom:1px solid var(--line)}
+.strip li{padding:14px 18px 16px 0}
+.strip li+li{padding-left:18px;border-left:1px solid var(--line)}
+.strip b{display:block;font:600 28px/1.15 var(--f-display);font-variant-numeric:lining-nums tabular-nums}
+.strip span{display:block;margin-top:4px;font-size:14px;line-height:1.45;color:var(--ink-2)}
+.note{margin:-24px 0 0;font-size:13px;color:var(--muted)}
+.note.after{margin:12px 0 0}
+h2{margin:0 0 4px;padding-top:12px;border-top:1.5px solid var(--rule);font:600 21px/1.3 var(--f-display)}
+.stops{margin:0;padding:0;list-style:none}
+.stop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,20rem);gap:28px;align-items:start;
+  padding:20px 0;border-bottom:1px solid var(--line)}
+.stop .n{margin:0;font-size:13px;color:var(--accent);font-weight:600}
+.stop h3{margin:3px 0 6px;font:600 19px/1.3 var(--f-display)}
+.stop p{margin:0;color:var(--ink-2);font-size:15px}
+.stop .go{display:inline-block;margin-top:10px;font-weight:600}
+.stop picture,.stop img{display:block;width:100%;height:auto}
+.stop img{border:1px solid var(--line);border-radius:3px}
+.findings{margin:12px 0 0;padding-left:1.4em;color:var(--ink-2)}
+.findings li{margin:6px 0;padding-left:4px}
+.findings li::marker{font-family:var(--f-display);font-weight:600;color:var(--ink)}
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:0 28px;margin:4px 0 0;padding:0;list-style:none}
+.pages li{border-bottom:1px solid var(--line)}
+.pages a{display:block;padding:11px 0;text-decoration:none;color:var(--ink)}
+.pages a:hover b{color:var(--accent);text-decoration:underline}
+.pages b{display:block;font-weight:600}
+.pages span{display:block;font-size:14px;color:var(--muted)}
+footer{border-top:1.5px solid var(--rule);padding-top:14px;font-size:14px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 22px}
 @media (max-width: 720px){
-  main{padding:36px 18px 32px;gap:24px}
+  main{padding:40px 18px 36px;gap:30px}
   .strip{grid-template-columns:1fr}
-  .stop{grid-template-columns:1fr;gap:14px;padding:16px}
+  .strip li,.strip li+li{padding:12px 0;border-left:0}
+  .strip li+li{border-top:1px solid var(--line)}
+  .stop{grid-template-columns:1fr;gap:14px}
   .stop picture{order:2}
 }
 </style>
@@ -87,7 +92,7 @@ footer{border-top:1px solid var(--line);padding-top:16px;font-size:13px;color:va
 <ul class="strip" aria-label="Headline results">
   <li><b>{{scan_saving}}</b><span>fewer disk reads than LRU for InnoDB-style and PostgreSQL-style, when reports scan whole tables</span></li>
   <li><b>{{scan_memory}}</b><span>the memory LRU needs to read as little</span></li>
-  <li><b>within {{no_scan_gap}}</b><span>of LRU for PostgreSQL-style, when nothing scans whole tables</span></li>
+  <li><b>{{sieve_saving}}</b><span>fewer for SIEVE, the best of the newer policies, under the same scans</span></li>
 </ul>
 <p class="note">With half the database in memory, across five workloads and their variants. <a href="{{findings}}">How it's measured</a></p>
 

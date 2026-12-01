@@ -17,40 +17,41 @@
 <title>bpsim sweep</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400..700&family=Source+Sans+3:wght@400..600&family=Source+Code+Pro:wght@400..500&display=swap">
 <style>
 :root{
-  --bg:#f6f5f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f; --soft:#0000000a;
-  --accent:#9a3412;
+  --bg:#f7f6f2; --ink:#1c1b19; --ink-2:#55514a; --muted:#6b665e; --line:#0000001f; --soft:#0000000a;
+  --rule:color-mix(in srgb,var(--ink) 82%,var(--bg));
+  --accent:#1f4f7a;
   --lru:#4b60c8; --pg:#3f7d4d; --innodb:#b47a12; --faint:#a29d95;
   --sieve:#23838f; --s3fifo:#7d55b3; --arc:#b8485f;
   --panel:color-mix(in srgb,var(--ink) 4.5%,var(--bg)); --raised:color-mix(in srgb,var(--bg) 70%,#fff);
-  --f-display:"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --f-body:"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --f-mono:"Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --f-display:"Source Serif 4", ui-serif, Georgia, serif;
+  --f-body:"Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono:"Source Code Pro", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme:light;
 }
 /* dark: the system's choice, unless the theme button picked one (data-theme on <html>) */
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
-  --accent:#ec8a63; --lru:#8c9cf2; --pg:#86c08f; --innodb:#e5c15b; --faint:#77736c;
+  --bg:#141413; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
+  --accent:#8db4dc; --lru:#8c9cf2; --pg:#86c08f; --innodb:#e5c15b; --faint:#77736c;
   --sieve:#74c6d0; --s3fifo:#bba0e8; --arc:#ee98a8;
   --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
-  --bg:#111112; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
-  --accent:#ec8a63; --lru:#8c9cf2; --pg:#86c08f; --innodb:#e5c15b; --faint:#77736c;
+  --bg:#141413; --ink:#eceae6; --ink-2:#aca79f; --muted:#918c84; --line:#ffffff24; --soft:#ffffff0a;
+  --accent:#8db4dc; --lru:#8c9cf2; --pg:#86c08f; --innodb:#e5c15b; --faint:#77736c;
   --sieve:#74c6d0; --s3fifo:#bba0e8; --arc:#ee98a8;
   --raised:color-mix(in srgb,var(--ink) 9%,var(--bg));
   color-scheme:dark;
 }
 *{box-sizing:border-box}
 html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.5}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 .app{max-width:1040px;margin:0 auto;padding:28px 20px 44px;display:flex;flex-direction:column;gap:20px}
-button{font-family:var(--f-body);font-size:12.5px;color:var(--ink);background:var(--panel);border:0;border-radius:999px;height:32px;padding:0 13px;cursor:pointer}
+button{font-family:var(--f-body);font-size:12.5px;color:var(--ink);background:var(--panel);border:0;border-radius:4px;height:32px;padding:0 13px;cursor:pointer}
 button:hover{background:color-mix(in srgb,var(--ink) 9%,var(--bg))}
 button:focus-visible,summary:focus-visible,svg:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
@@ -59,11 +60,11 @@ button:focus-visible,summary:focus-visible,svg:focus-visible{outline:2px solid v
 .name span{font-size:12.5px;color:var(--muted)}
 .answer{margin:-6px 0 0;font-size:15px;line-height:1.5;max-width:70ch}
 .ctrl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.seg{display:inline-flex;background:var(--panel);border-radius:999px;padding:3px}
+.seg{display:inline-flex;background:var(--panel);border-radius:6px;padding:3px}
 .seg button{background:transparent;height:26px}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .icon{width:32px;padding:0}
-.panel{background:var(--panel);border-radius:18px;padding:16px 18px;min-width:0}
+.panel{border-top:1px solid var(--rule);padding:14px 0 0;min-width:0}
 .phead{display:flex;align-items:baseline;gap:10px;font-size:12.5px;color:var(--muted);margin-bottom:6px}
 .phead b{font-weight:500;color:var(--ink)}
 .phead .r{margin-left:auto}
@@ -84,7 +85,7 @@ button:focus-visible,summary:focus-visible,svg:focus-visible{outline:2px solid v
 #chart .curve.changed{stroke-width:1.5;stroke-dasharray:7 3}
 #chart .sq{fill:var(--bg);stroke:var(--accent);stroke-width:1.6}
 #chart .pt{stroke:var(--bg);stroke-width:1.5}
-.readout{background:var(--raised);border-radius:14px;padding:10px 12px;font-size:12.5px;min-height:100%}
+.readout{border-left:1px solid var(--line);padding:2px 0 2px 14px;font-size:12.5px;min-height:100%}
 .readout .at{color:var(--muted);margin-bottom:6px}
 .readout .row{display:grid;grid-template-columns:10px 1fr auto 3.2em;align-items:baseline;gap:7px;line-height:1.6}
 .readout .row.best{font-weight:500}
@@ -114,12 +115,12 @@ th:first-child,td:first-child{text-align:left}
 tbody tr:nth-child(odd){background:var(--soft)}
 .cmd{margin:12px 0 0;font-size:12px;color:var(--muted)}
 .cmd code{font-family:var(--f-mono);font-size:11.5px;color:var(--ink-2);word-break:break-all}
-#drop{max-width:520px;margin:18vh auto 0;padding:36px 24px;border:2px dashed var(--line);border-radius:12px;text-align:center;color:var(--ink-2)}
+#drop{max-width:520px;margin:18vh auto 0;padding:36px 24px;border:2px dashed var(--line);border-radius:6px;text-align:center;color:var(--ink-2)}
 #error{max-width:520px;margin:24px auto;padding:0 20px;color:var(--accent)}
 @media (max-width:640px){
   .app{padding:18px 12px 32px}
   #chart{height:280px}
-  .panel{padding:14px;border-radius:16px}
+  .panel{padding:12px 0 0}
   .chartwrap{grid-template-columns:minmax(0,1fr)}
 }
 </style>
