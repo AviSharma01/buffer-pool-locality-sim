@@ -107,6 +107,8 @@ dialog::backdrop{background:rgba(24,22,19,.45)}
 .dock{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(1180px,calc(100vw - 24px));z-index:20;
   background:var(--bg);border-radius:8px;padding:8px 14px 10px;box-shadow:0 8px 28px rgba(0,0,0,.14),0 0 0 1px var(--line);transition:opacity .2s ease,transform .2s ease}
 .dock[hidden]{display:block;opacity:0;pointer-events:none;transform:translate(-50%,12px)}
+/* while docked, keep focus and scrolled-to things clear of the dock (it reaches 75px up at most) */
+html:has(#dock:not([hidden])){scroll-padding-bottom:92px}
 .dhead2{display:flex;align-items:baseline;gap:10px;font-size:11.5px;color:var(--muted);margin-bottom:4px}
 .dhead2 .r{margin-left:auto;font-variant-numeric:tabular-nums}
 .dockwrap{position:relative;touch-action:pan-y;cursor:ew-resize;user-select:none;padding-top:10px}

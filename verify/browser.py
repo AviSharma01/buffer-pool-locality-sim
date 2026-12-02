@@ -620,6 +620,22 @@ def check_dock(page: Page) -> list[str]:
             problems.append(
                 f"dragging on the docked timeline landed on {page.evaluate('bpsim.at()')}"
             )
+    # Tabbing through the page never leaves the focused control under the dock.
+    page.evaluate("() => { window.scrollTo(0, 0); document.activeElement.blur(); }")
+    hidden = set()
+    for _ in range(60):
+        page.keyboard.press("Tab")
+        under = page.evaluate(
+            """() => { const f = document.activeElement, d = document.getElementById('dock');
+            if (!f || f === document.body || d.hidden || d.contains(f)) return null;
+            const r = f.getBoundingClientRect(), k = d.getBoundingClientRect();
+            const over = r.bottom > k.top && r.top < k.bottom;
+            return over ? f.id || f.textContent.trim().slice(0, 30) : null; }"""
+        )
+        if under:
+            hidden.add(under)
+    if hidden:
+        problems.append(f"tabbing leaves focus under the docked timeline: {sorted(hidden)}")
     page.locator("#tlCanvas").scroll_into_view_if_needed()
     page.wait_for_timeout(300)
     if page.evaluate("bpsim.docked()"):
