@@ -59,6 +59,7 @@ _RANGE = re.compile(r"^\s*(-?\d+)\s*\.\.\s*(-?\d+)\s*$")
 _NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
 _PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
 _OVERRIDE = re.compile(r"^([a-z_][a-z0-9_]*)\s*=\s*([a-z]+)\((.*)\)$")
+_EVERY_SPEC = re.compile(r"^(\S.*?)\s*=\s*(\d+)$")
 
 
 def is_header(line: str) -> bool:
@@ -285,6 +286,25 @@ def override(w: Workload, spec: str) -> None:
         known = ", ".join(sorted(w.params))
         raise ValueError(f"--param {name}: the workload has no such parameter (it has {known})")
     w.params[name] = _param(name, m[2], m[3], f"--param {name}")
+
+
+def override_every(w: Workload, spec: str) -> str:
+    """Run an 'every N' template every `title=N` queries instead (capture --every),
+    checked like an '-- every N' line, for a local variant. Returns it as `title=N`."""
+    m = _EVERY_SPEC.match(spec.strip())
+    if not m:
+        raise ValueError(f"--every {spec!r}: expected title=N, like 'Sales report=1000'")
+    title, every = m[1], int(m[2])
+    found = [t for t in w.templates if t.every is not None and t.title == title]
+    if len(found) != 1:
+        known = ", ".join(repr(t.title) for t in w.templates if t.every is not None) or "none"
+        raise ValueError(
+            f"--every {title!r}: the workload has no such 'every' template (it has {known})"
+        )
+    if not 1 <= every <= w.count:
+        raise ValueError(f"--every {title!r}: {every} must be between 1 and {w.count}")
+    found[0].every = every
+    return f"{title}={every}"
 
 
 def generate(w: Workload) -> list[tuple[str, str]]:

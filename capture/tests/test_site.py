@@ -108,6 +108,55 @@ def test_the_real_templates_harden_and_pass_the_static_check() -> None:
     assert check_site.check_page("index.html", front) == []
     numbers = json.loads(build_site.NUMBERS.read_text())
     assert check_site.check_front(front, numbers) == []
+    grid = build_site.lock(build_site.grid_page(), "../")
+    assert check_site.check_page("grid/index.html", grid) == []
+    data = json.loads(build_site.GRID_NUMBERS.read_text())
+    assert check_site.check_grid(grid, front, data) == []
+
+
+def test_the_grid_check_catches_a_page_that_disagrees_with_its_numbers() -> None:
+    sizes = {i: (600, 300) for i in range(1, len(build_site.STOPS) + 1)}
+    front = build_site.front_page(sizes)
+    grid = build_site.grid_page()
+    data = json.loads(build_site.GRID_NUMBERS.read_text())
+    mid = data["cells"]["innodb"]["1/2"][0][0][0]
+    wrong_cell = grid.replace(f">{mid}%</button>", f">{mid + 1}%</button>", 1)
+    assert "grid.json says" in check_site.check_grid(wrong_cell, front, data)[0]
+    wrong_words = grid.replace('id="sentence">With half', 'id="sentence">With all', 1)
+    assert wrong_words != grid
+    assert "isn't the one for its numbers" in check_site.check_grid(wrong_words, front, data)[0]
+    stale = dict(data, sentence="With half the database in memory, all is well.")
+    assert "isn't findings.py's" in check_site.check_grid(grid, front, stale)[0]
+    old_front = front.replace(build_site.grid_spans(data)["often"], "50–60%")
+    assert "doesn't quote grid.json" in check_site.check_grid(grid, old_front, data)[0]
+
+
+@pytest.mark.parametrize(
+    ("value", "shade"),
+    [(-3, "s0"), (0, "s0"), (2, "s0"), (3, "s1"), (24, "s5"), (50, "s10"), (70, "s10")],
+)
+def test_a_cell_is_shaded_by_its_saving_on_a_fixed_scale(value: int, shade: str) -> None:
+    assert build_site.shade(value) == shade
+
+
+def test_a_grid_line_says_more_reads_for_a_loss_and_links_the_home_cell() -> None:
+    data = {
+        "every": [1000, 3000],
+        "skew": ["1.1"],
+        "home": {"every": 3000, "skew": "1.1"},
+        "policies": {"arc": "ARC"},
+        "cells": {"arc": {"1/2": [[[-1, -2, 0]], [[4, 4, 4]]]}},
+    }
+    line = build_site.grid_detail(data, "arc", "1/2", 1000, "1.1")
+    assert line == (
+        "Sales report every 1,000 queries, user skew 1.1: ARC reads 1% more pages than LRU "
+        "(-2% to 0% across the three runs)."
+    )
+    home = build_site.grid_detail(data, "arc", "1/2", 3000, "1.1")
+    assert "4% fewer pages than LRU (the same in all three runs)." in home
+    assert home.endswith(
+        '<a href="../reports/">This is the reports workload: see its memory curve</a>'
+    )
 
 
 def test_the_names_block_is_data_not_code() -> None:
@@ -208,7 +257,9 @@ def tokens(page: str) -> list[dict[str, str]]:
     return [dict(re.findall(r"--([a-z0-9-]+):(#[0-9a-f]{6})\b", b)) for b in blocks]
 
 
-@pytest.mark.parametrize("page", ["viewer/index.html", "viewer/sweep.html", "site/index.html"])
+@pytest.mark.parametrize(
+    "page", ["viewer/index.html", "viewer/sweep.html", "site/index.html", "site/grid.html"]
+)
 def test_colours_stay_readable_for_everyone(page: str) -> None:
     themes = tokens((REPO / page).read_text())
     assert len(themes) == 3, "light, dark by the system, dark by the button"

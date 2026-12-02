@@ -8,13 +8,17 @@ hashes are exactly those of the page's own scripts and styles; no Google Fonts;
 no outside address but the repo's and the SVG namespace; every link and picture
 on the site pointing at a file that exists. The front page: no slot left
 unfilled, and its headline numbers exactly those verify/findings.py checked
-(site/headline.json).
+(site/headline.json). The grid page: no slot left, its sentence findings.py's
+own for those numbers, and its table, as built, the numbers in site/grid.json;
+the front page's grid stop quotes the same.
 Browser (Chromium, served over local HTTP as Pages serves it), light and dark:
 every page loads with no errors, nothing blocked by the policy and no request
 leaving the site, while loading and clicking through its controls; all five
 hosted fonts loaded; its content drawn under its hosted name; no sideways
 scrolling at phone width. Stop 1's link opens the replay at the step and on the
-pools it names.
+pools it names. On the grid, every policy and memory shows its own numbers,
+shade and sentence, every number readable on its shade (3:1, large text), and
+picking a cell says what it holds.
 
 Exits 1 with every problem listed.
 """
@@ -29,7 +33,9 @@ from pathlib import Path
 from urllib.parse import urldefrag
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent / "verify")]
+import findings  # noqa: E402
+
 import build_site  # noqa: E402
 
 PAGE_LIMIT = 1_500_000  # bytes; the viewer pages are ~0.5 MB
@@ -43,7 +49,7 @@ LOCAL = re.compile(r'(?:href|src|srcset)="(?!https?:|#|data:)([^"]+)"|url\((?!da
 
 
 def expected() -> set[str]:
-    pages = {f"{p.name}/index.html" for p in build_site.PAGES} | {"index.html"}
+    pages = {f"{p.name}/index.html" for p in build_site.PAGES} | {"index.html", "grid/index.html"}
     fonts = {f"fonts/{file}" for _, file, _ in build_site.FONT_FACES}
     fonts |= {f"fonts/{file}" for file in build_site.FONT_LICENCES}
     stops = range(1, len(build_site.STOPS) + 1)
@@ -113,6 +119,34 @@ def check_front(page: str, numbers: dict[str, str]) -> list[str]:
     return problems
 
 
+def text_of(fragment: str) -> str:
+    """What a reader sees of an HTML fragment."""
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment))
+
+
+def check_grid(page: str, front: str, data: dict) -> list[str]:
+    """The grid page as built, and the front page's grid stop, against grid.json."""
+    problems = [
+        f"grid/index.html: slot {{{{{s}}}}} left unfilled" for s in build_site.SLOT.findall(page)
+    ]
+    cells = data["cells"]["innodb"]["1/2"]
+    want = findings.grid_sentence("innodb", "1/2", cells)
+    if data["sentence"] != want:
+        problems.append(f"grid.json's sentence isn't findings.py's: {data['sentence']!r}")
+    lede = re.search(r'<p class="lede" id="sentence">(.*?)</p>', page, re.S)
+    if not lede or text_of(lede[1]) != want:
+        problems.append("grid/index.html: its sentence isn't the one for its numbers")
+    shown = re.findall(r'<button class="cell (s\d+)[^"]*"[^>]*>(-?\d+)%</button>', page)
+    flat = [c for row in cells for c in row]
+    if shown != [(build_site.shade(c[0]), str(c[0])) for c in flat]:
+        problems.append(f"grid/index.html: table {shown}, grid.json says {[c[0] for c in flat]}")
+    spans = build_site.grid_spans(data)
+    answer = build_site.STOPS[-1].answer.format(**spans)
+    if html.escape(answer) not in front:
+        problems.append("index.html: the grid stop doesn't quote grid.json")
+    return problems
+
+
 def check_static(site: Path) -> list[str]:
     problems = check_files(site)
     for name in sorted(expected()):
@@ -122,6 +156,12 @@ def check_static(site: Path) -> list[str]:
     if (site / "index.html").is_file():
         numbers = json.loads(build_site.NUMBERS.read_text(encoding="utf-8"))
         problems += check_front((site / "index.html").read_text(encoding="utf-8"), numbers)
+    if (site / "grid" / "index.html").is_file() and (site / "index.html").is_file():
+        problems += check_grid(
+            (site / "grid" / "index.html").read_text(encoding="utf-8"),
+            (site / "index.html").read_text(encoding="utf-8"),
+            json.loads(build_site.GRID_NUMBERS.read_text(encoding="utf-8")),
+        )
     return problems
 
 
@@ -142,6 +182,8 @@ DRAWN = {
     "viewer": "document.querySelectorAll('.srow').length >= 9 && $('drop').hidden",
     "sweep": "document.querySelectorAll('#chart polyline').length >= 9"
     " && $('answer').textContent !== ''",
+    "grid": "document.querySelectorAll('.cell').length === 9"
+    " && document.querySelectorAll('[data-policy]').length >= 5",
     "index": f"document.querySelectorAll('.stop').length === {len(build_site.STOPS)}"
     f" && document.querySelectorAll('.pages a').length === {len(build_site.PAGES)}"
     " && [...document.images].every(i => i.complete && i.naturalWidth > 0)",
@@ -182,6 +224,63 @@ LINKED = """([at, open, drawn]) => view.at === at && view.focus === open
 PHONE = {"width": 390, "height": 844}
 
 
+# Each view's cells as drawn: number, shade class, text and background colour.
+GRID_VIEW = """([policy, pool]) => {
+  document.querySelector(`[data-policy="${policy}"]`).click();
+  document.querySelector(`[data-pool="${pool}"]`).click();
+  return {sentence: document.getElementById("sentence").textContent,
+    cells: [...document.querySelectorAll(".cell")].map(b => {
+      const st = getComputedStyle(b);
+      const shade = (b.className.match(/\\bs\\d+\\b/) || [""])[0];
+      return [b.textContent, shade, st.color, st.backgroundColor];
+    })};
+}"""
+COLOUR = re.compile(r"(?:rgba?\(|color\(srgb )([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)")
+
+
+def luminance(css: str) -> float:
+    """Relative luminance of a computed colour: rgb(...) or color(srgb ...)."""
+    m = COLOUR.match(css)
+    if not m:
+        raise ValueError(f"unreadable colour {css!r}")
+    scale = 1 if css.startswith("color(") else 255
+    channels = [float(x) / scale for x in m.groups()]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contrast(a: str, b: str) -> float:
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_grid_views(page, name: str) -> list[str]:
+    """Every policy and memory: the numbers, shades and sentence findings.py
+    wrote, each number readable on its shade; then a picked cell's line."""
+    data = json.loads(build_site.GRID_NUMBERS.read_text(encoding="utf-8"))
+    problems = []
+    bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    for policy in data["policies"]:
+        for pool in data["pools"]:
+            cells = data["cells"][policy][pool]
+            got = page.evaluate(GRID_VIEW, [policy, pool])
+            if got["sentence"] != findings.grid_sentence(policy, pool, cells):
+                problems.append(f"{name}: {policy} at {pool}: sentence {got['sentence']!r}")
+            want = [(f"{c[0]}%", build_site.shade(c[0])) for row in cells for c in row]
+            if [(t, s) for t, s, _, _ in got["cells"]] != want:
+                problems.append(f"{name}: {policy} at {pool}: cells don't match grid.json")
+            for text, _, ink, fill in got["cells"]:
+                behind = bg if fill in ("rgba(0, 0, 0, 0)", "transparent") else fill
+                if contrast(ink, behind) < 3:
+                    problems.append(f"{name}: {policy} at {pool}: {text} hard to read")
+    every, skew = data["every"][0], data["skew"][0]
+    page.click(f'.cell[data-every="{every}"][data-skew="{skew}"]')
+    line = page.evaluate("document.getElementById('detail').textContent")
+    if line != text_of(build_site.grid_detail(data, "arc", "1/2", every, skew)):
+        problems.append(f"{name}: picking a cell says {line!r}")
+    return problems
+
+
 def visit(page, url: str, kind: str, name: str, label: str | None) -> list[str]:
     problems = []
     page.goto(url, wait_until="networkidle")
@@ -199,6 +298,8 @@ def visit(page, url: str, kind: str, name: str, label: str | None) -> list[str]:
     for selector in CONTROLS.get(kind, []):
         page.click(selector)
         page.wait_for_timeout(150)
+    if kind == "grid":
+        problems += check_grid_views(page, name)
     return problems + [f"{name}: blocked {b}" for b in page.evaluate("window.__blocked")]
 
 
@@ -222,7 +323,8 @@ def check_browser(site: Path) -> list[str]:
 
     server = build_site.serve(site)
     base = f"http://127.0.0.1:{server.server_address[1]}/"
-    pages = [("", "index", None)] + [(f"{p.name}/", p.kind, p.label) for p in build_site.PAGES]
+    pages = [("", "index", None), ("grid/", "grid", None)]
+    pages += [(f"{p.name}/", p.kind, p.label) for p in build_site.PAGES]
     problems: list[str] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()

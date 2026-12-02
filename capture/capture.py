@@ -136,19 +136,21 @@ def parse_scenario(
     setup_required: bool = True,
     seed: int | None = None,
     params: Sequence[str] = (),
+    everys: Sequence[str] = (),
 ) -> Scenario:
     """Split a scenario file into its setup SQL and titled queries.
 
     With `setup_required=False` (the database comes from `--db` or `--csv`)
     the file may hold only `-- query:` sections. A last `-- workload:`
     section adds many queries made from templates (see workload.py); `seed`
-    replaces the seed it names and each of `params` one of its parameters,
-    for a local variant.
+    replaces the seed it names, each of `params` one of its parameters and
+    each of `everys` how often an 'every N' template runs, for a local variant.
     """
     setup: list[str] | None = None
     queries: list[tuple[str, list[str]]] = []
     current: list[str] | None = None
     load: workload.Workload | None = None
+    every: list[str] = []
     lines = text.splitlines()
     for lineno, line in enumerate(lines, start=1):
         stripped = line.strip()
@@ -161,6 +163,7 @@ def parse_scenario(
                 load.seed = seed
             for spec in params:
                 workload.override(load, spec)
+            every = [workload.override_every(load, spec) for spec in everys]
             break
         if stripped == "-- setup":
             if setup is not None:
@@ -184,8 +187,10 @@ def parse_scenario(
         raise ValueError("scenario has no '-- setup' section")
     if not queries and load is None and setup_required:
         raise ValueError("scenario has no '-- query:' or '-- workload:' sections")
-    if load is None and (seed is not None or params):
-        raise ValueError("--seed and --param change a workload, and this scenario has none")
+    if load is None and (seed is not None or params or everys):
+        raise ValueError(
+            "--seed, --param and --every change a workload, and this scenario has none"
+        )
     parsed = [(title, _check_single_statement(title, "\n".join(body))) for title, body in queries]
     variant: dict[str, Any] = {}
     if load is not None:
@@ -194,6 +199,8 @@ def parse_scenario(
             variant["seed"] = seed
         if params:
             variant["params"] = [" ".join(p.split()) for p in params]
+        if everys:
+            variant["every"] = every
     return Scenario(name=name, setup="\n".join(setup or []), queries=parsed, variant=variant)
 
 
@@ -987,11 +994,13 @@ def build_scenario(args: argparse.Namespace) -> Scenario:
     own_data = args.db is not None or bool(args.csv)
     if args.scenario is not None:
         text = args.scenario.read_text(encoding="utf-8")
-        scenario = parse_scenario(text, args.scenario.stem, not own_data, args.seed, args.param)
+        scenario = parse_scenario(
+            text, args.scenario.stem, not own_data, args.seed, args.param, args.every
+        )
     elif own_data:
-        if args.seed is not None or args.param:
+        if args.seed is not None or args.param or args.every:
             raise ValueError(
-                "--seed and --param change a scenario's workload; give the scenario file"
+                "--seed, --param and --every change a scenario's workload; give the scenario file"
             )
         scenario = Scenario(name="", setup="", queries=[])
     else:
@@ -1068,6 +1077,14 @@ def main() -> None:
         metavar="NAME=DIST(...)",
         help="replace one of the workload's parameters, like user=zipf(0.9, 1..100000); "
         "checked like a '-- param' line (a local variant; repeat for more)",
+    )
+    parser.add_argument(
+        "--every",
+        action="append",
+        default=[],
+        metavar="TITLE=N",
+        help="run one of the workload's 'every N' templates every N queries instead, like "
+        "'Sales report=1000' (a local variant; repeat for more)",
     )
     parser.add_argument(
         "--sqlite-cache",

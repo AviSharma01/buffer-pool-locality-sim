@@ -255,9 +255,39 @@ def test_a_replacement_is_checked_like_a_declared_parameter(spec: str, error: st
         parse_scenario(SETUP + GOOD, "w", params=[spec])
 
 
+def scans(queries: list[tuple[str, str]]) -> list[int]:
+    return [i for i, (title, _) in enumerate(queries, start=1) if title == "Scan"]
+
+
+def test_an_every_template_can_run_more_or_less_often_for_a_variant() -> None:
+    text = SETUP + GOOD
+    assert scans(parse_scenario(text, "w").queries) == [400, 800, 1200, 1600, 2000]
+    after = parse_scenario(text, "w", everys=[" Scan =  1000 "])
+    assert scans(after.queries) == [1000, 2000]
+    assert after.variant == {"every": ["Scan=1000"]}
+    both = parse_scenario(text, "w", seed=5, params=["id=uniform(1..9)"], everys=["Scan=700"])
+    assert list(both.variant) == ["seed", "params", "every"]
+
+
+@pytest.mark.parametrize(
+    ("spec", "error"),
+    [
+        ("Scan", "--every 'Scan': expected title=N, like 'Sales report=1000'"),
+        ("Scan=often", "expected title=N"),
+        ("Point=100", "--every 'Point': the workload has no such 'every' template (it has 'Scan')"),
+        ("Nothing=100", "no such 'every' template"),
+        ("Scan=0", "--every 'Scan': 0 must be between 1 and 2000"),
+        ("Scan=2001", "2001 must be between 1 and 2000"),
+    ],
+)
+def test_an_every_change_is_checked(spec: str, error: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(error)):
+        parse_scenario(SETUP + GOOD, "w", everys=[spec])
+
+
 def test_seed_and_param_need_a_workload() -> None:
     plain = SETUP + "-- query: q\nSELECT 1;"
-    for kwargs in [{"seed": 3}, {"params": ["x=uniform(1..2)"]}]:
+    for kwargs in [{"seed": 3}, {"params": ["x=uniform(1..2)"]}, {"everys": ["Scan=2"]}]:
         with pytest.raises(ValueError, match="this scenario has none"):
             parse_scenario(plain, "p", **kwargs)
 
@@ -269,11 +299,13 @@ def test_a_variant_says_what_it_changed_and_a_plain_capture_says_nothing(tmp_pat
     plain, variant = tmp_path / "plain.json", tmp_path / "variant.json"
     done = subprocess.run([*script, "-o", str(plain)], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
-    args = ["--seed", "4", "--param", "id=zipf(0.9,  1..400)", "-o", str(variant)]
+    args = ["--seed", "4", "--param", "id=zipf(0.9,  1..400)", "--every", "Scan=10"]
+    args += ["-o", str(variant)]
     done = subprocess.run([*script, *args], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert "variant" not in json.loads(plain.read_text())
     assert json.loads(variant.read_text())["variant"] == {
         "seed": 4,
         "params": ["id=zipf(0.9, 1..400)"],
+        "every": ["Scan=10"],
     }

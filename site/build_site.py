@@ -16,7 +16,9 @@ Per page:
 
 The front page (site/index.html) takes its headline numbers from
 site/headline.json, which verify/findings.py writes and checks, and its preview
-pictures from the built pages themselves (Playwright, light and dark).
+pictures from the built pages themselves (Playwright, light and dark). The grid
+page (site/grid.html) takes its numbers and its sentence from site/grid.json,
+written and checked the same way.
 
 The local tool is unchanged: pages the CLI writes keep their names and still
 load Google Fonts.
@@ -48,6 +50,8 @@ OUT = REPO / "_site"
 FONTS = HERE / "fonts"
 FRONT = HERE / "index.html"
 NUMBERS = HERE / "headline.json"
+GRID = HERE / "grid.html"
+GRID_NUMBERS = HERE / "grid.json"
 REPO_URL = "https://github.com/AviSharma01/buffer-pool-locality-sim"
 
 
@@ -138,6 +142,16 @@ STOPS = [
         "Open the memory curve",
         "reports/",
         "#chart",
+    ),
+    Stop(
+        "Change the workload",
+        "When do the scans matter?",
+        "Run the sales report more or less often and make a few users busier. The more often "
+        "reports scan, the more InnoDB-style saves: {often} fewer disk reads than LRU with one "
+        "every 1,000 queries, {rare} with one every 10,000.",
+        "Open the grid",
+        "grid/",
+        "#grid table",
     ),
 ]
 
@@ -233,25 +247,24 @@ def harden(page: str, prefix: str, labels: dict | None = None) -> str:
     return lock(page, prefix)
 
 
-def fill(template: str, slots: dict[str, str]) -> str:
+def fill(template: str, slots: dict[str, str], what: str = "front page") -> str:
     """Fill every {{name}}; refuse a slot left empty or a name not in the template."""
     names = set(SLOT.findall(template))
     if names != set(slots):
-        raise ValueError(
-            f"front page slots differ: template {sorted(names)}, given {sorted(slots)}"
-        )
+        raise ValueError(f"{what} slots differ: template {sorted(names)}, given {sorted(slots)}")
     return SLOT.sub(lambda m: slots[m[1]], template)
 
 
 def front_page(sizes: dict[int, tuple[int, int]]) -> str:
     """The front page; sizes are each stop's preview width and height."""
     numbers = json.loads(NUMBERS.read_text(encoding="utf-8"))
+    spans = grid_spans(json.loads(GRID_NUMBERS.read_text(encoding="utf-8")))
     stops = "\n".join(
         f"""    <li class="stop">
       <div>
         <p class="n">{i} · {html.escape(s.title)}</p>
         <h3>{html.escape(s.question)}</h3>
-        <p>{html.escape(s.answer)}</p>
+        <p>{html.escape(s.answer.format(**spans))}</p>
         <a class="go" href="{html.escape(s.href)}">{html.escape(s.go)} →</a>
       </div>
       <picture>
@@ -276,6 +289,99 @@ def front_page(sizes: dict[int, tuple[int, int]]) -> str:
             "sources": f"{REPO_URL}/blob/main/FINDINGS.md#sources",
             "repo": REPO_URL,
         },
+    )
+
+
+def span(values: list[int]) -> str:
+    """A range of whole percents, written as findings.py writes them."""
+    lo, hi = min(values), max(values)
+    if lo == hi:
+        return f"{lo}%"
+    return f"{lo}% to {hi}%" if lo < 0 else f"{lo}–{hi}%"
+
+
+def grid_spans(data: dict) -> dict[str, str]:
+    """The front page's grid stop: InnoDB-style at half the database, with the most
+    and the fewest reports."""
+    rows = data["cells"]["innodb"]["1/2"]
+    return {"often": span([c[0] for c in rows[0]]), "rare": span([c[0] for c in rows[-1]])}
+
+
+SKEW_WORDS = {"0.9": "users spread out", "1.1": "as captured", "1.3": "a few users dominate"}
+POOL_WORDS = {"1/8": "an eighth of the database", "1/4": "a quarter", "1/2": "half"}
+
+
+def shade(v: int) -> str:
+    """The cell's shade class, as the page's script picks it."""
+    return f"s{min(10, max(0, round(v / 5)))}"
+
+
+def grid_detail(data: dict, policy: str, pool: str, every: int, skew: str) -> str:
+    """The line under the table for one cell, as the page's script writes it (HTML)."""
+    mid, lo, hi = data["cells"][policy][pool][data["every"].index(every)][data["skew"].index(skew)]
+    what = f"{-mid}% more pages than LRU" if mid < 0 else f"{mid}% fewer pages than LRU"
+    runs = "the same in all three runs" if lo == hi else f"{span([lo, hi])} across the three runs"
+    text = html.escape(
+        f"Sales report every {every:,} queries, user skew {skew}: "
+        f"{data['policies'][policy]} reads {what} ({runs})."
+    )
+    if (every, skew) == (data["home"]["every"], data["home"]["skew"]):
+        text += ' <a href="../reports/">This is the reports workload: see its memory curve</a>'
+    return text
+
+
+def grid_page() -> str:
+    """The grid page as built: InnoDB-style at half the database, the reports
+    workload's cell picked; the script switches the rest."""
+    data = json.loads(GRID_NUMBERS.read_text(encoding="utf-8"))
+    policy, pool = "innodb", "1/2"
+    home = (data["home"]["every"], data["home"]["skew"])
+    rows = []
+    for e, row in zip(data["every"], data["cells"][policy][pool], strict=True):
+        label = f"every {e:,} queries" if e == data["every"][0] else f"every {e:,}"
+        tds = "".join(
+            f'<td><button class="cell {shade(mid)}{" home" if (e, k) == home else ""}" '
+            f'data-every="{e}" data-skew="{k}" '
+            f'aria-pressed="{"true" if (e, k) == home else "false"}">{mid}%</button></td>'
+            for k, (mid, _, _) in zip(data["skew"], row, strict=True)
+        )
+        rows.append(f'      <tr><th scope="row">{label}</th>{tds}</tr>')
+    seg = '<button type="button" data-{key}="{value}" aria-pressed="{on}"{extra}>{label}</button>'
+    policies = "".join(
+        seg.format(
+            key="policy", value=p, on=str(p == policy).lower(), extra="", label=html.escape(n)
+        )
+        for p, n in data["policies"].items()
+    )
+    pools = "".join(
+        seg.format(
+            key="pool",
+            value=p,
+            on=str(p == pool).lower(),
+            extra=f' aria-label="{POOL_WORDS[p]}"',
+            label=p,
+        )
+        for p in data["pools"]
+    )
+    columns = "".join(
+        f'<th scope="col">skew {k}<small>{SKEW_WORDS[k]}</small></th>' for k in data["skew"]
+    )
+    seeds = data["seeds"]
+    return fill(
+        GRID.read_text(encoding="utf-8"),
+        {
+            "data": json_block(data),
+            "sentence": html.escape(data["sentence"]),
+            "policies": policies,
+            "pools": pools,
+            "columns": columns,
+            "rows": "\n".join(rows),
+            "detail": grid_detail(data, policy, pool, *home),
+            "seeds": ", ".join(map(str, seeds[:-1])) + f" and {seeds[-1]}",
+            "findings": f"{REPO_URL}/blob/main/FINDINGS.md",
+            "repo": REPO_URL,
+        },
+        "grid page",
     )
 
 
@@ -363,6 +469,8 @@ def build(out: Path = OUT) -> list[Path]:
             labels = {"title": page.label, "hosted": True}
             served = harden(render(sim, page, Path(tmp)), "../", labels)
             (out / page.name / "index.html").write_text(served, encoding="utf-8")
+    (out / "grid").mkdir()
+    (out / "grid" / "index.html").write_text(lock(grid_page(), "../"), encoding="utf-8")
     sizes = take_previews(out)
     (out / "index.html").write_text(lock(front_page(sizes), ""), encoding="utf-8")
     return sorted(p for p in out.rglob("*") if p.is_file())

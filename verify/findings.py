@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Measure the findings in FINDINGS.md and write their numbers into it, the README
-and the hosted front page (site/headline.json).
+and the hosted pages (site/headline.json for the front page, site/grid.json for the grid).
 
     python verify/findings.py               # measure, then rewrite FINDINGS.md's numbers
     python verify/findings.py --check       # measure; fail if any of them is stale or a claim fails
     python verify/findings.py --recapture   # capture the variants again (a scenario changed)
 
 The first run captures the trace variants, and the analytics trace, into
-traces/local/variants (about 4 minutes); later runs reuse them, after checking
-each says it is the variant it should be. Every number comes from the engine
-(disk reads with read-ahead off, and the exact pool LRU needs, for every policy
-and for each one with a rule changed), from the independent model in model.py
-(the breakdown by page, and its check against the engine on analytics' long
-joins), or from the traces (pages re-read within a query).
+traces/local/variants (about 4 minutes, and the grid's 26 in parallel); later
+runs reuse them, after checking each says it is the variant it should be. Every
+number comes from the engine (disk reads with read-ahead off, and the exact pool
+LRU needs, for every policy and for each one with a rule changed), from the
+independent model in model.py (the breakdown by page, and its check against the
+engine on analytics' long joins), or from the traces (pages re-read within a
+query).
 """
 
 from __future__ import annotations
@@ -21,10 +22,13 @@ import argparse
 import collections
 import gzip
 import json
+import os
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +44,14 @@ DOCS = {
 }
 # The hosted front page's headline numbers, written and checked like the docs.
 SITE_NUMBERS = REPO / "site" / "headline.json"
+# The hosted grid: the reports workload with its sales report run more or less
+# often and its users more or less concentrated, three seeds each.
+SITE_GRID = REPO / "site" / "grid.json"
+GRID_EVERY = (1000, 3000, 10000)  # queries between sales reports (the scenario's: 3,000)
+GRID_SKEW = ("0.9", "1.1", "1.3")  # the user parameter's zipf skew (the scenario's: 1.1)
+GRID_SEEDS = (7, 11, 23)
+GRID_POLICIES = ("innodb", "pg", "sieve", "s3fifo", "arc")
+GRID_HOME = (3000, "1.1")  # the reports workload as committed
 VARIANT_DIR = REPO / "traces" / "local" / "variants"
 CAPTURE = REPO / "capture" / "capture.py"
 
@@ -130,25 +142,33 @@ def variants() -> list[tuple[str, str]]:
     return [(t, v) for t, src in TRACES.items() for v in src.variants]
 
 
-def expected_variant(seed: int | None, param: str | None) -> dict:
-    """What capture.py records in a trace for these changes (see --seed, --param)."""
+def expected_variant(seed: int | None, param: str | None, every: str | None = None) -> dict:
+    """What capture.py records in a trace for these changes (see --seed, --param, --every)."""
     out: dict = {}
     if seed is not None:
         out["seed"] = seed
     if param:
         out["params"] = [" ".join(param.split())]
+    if every:
+        out["every"] = [every]
     return out
 
 
 def capture(trace: str, label: str, again: bool = False) -> Path:
     seed, param = VARIANTS[label]
+    if label == "seed 7" and TRACES[trace].committed:
+        return trace_path(trace, label)
+    return capture_to(trace, trace_path(trace, label), seed, param, None, again)
+
+
+def capture_to(
+    trace: str, path: Path, seed: int | None, param: str | None, every: str | None, again: bool
+) -> Path:
+    """Capture the trace with these changes to path, or check the one already there."""
     src = TRACES[trace]
-    path = trace_path(trace, label)
-    if label == "seed 7" and src.committed:
-        return path
     if path.exists() and not again:
         recorded = json.loads(gzip.decompress(path.read_bytes())).get("variant", {})
-        if recorded != expected_variant(seed, param):
+        if recorded != expected_variant(seed, param, every):
             raise SystemExit(f"{path}: records {recorded}; run with --recapture")
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -157,6 +177,7 @@ def capture(trace: str, label: str, again: bool = False) -> Path:
     cmd += ["--max-io", str(src.max_io)] if src.max_io else []
     cmd += ["--seed", str(seed)] if seed is not None else []
     cmd += ["--param", param] if param else []
+    cmd += ["--every", every] if every else []
     print(f"capturing {path.relative_to(REPO)}", flush=True)
     subprocess.run(cmd, check=True, capture_output=True)
     return path
@@ -165,13 +186,13 @@ def capture(trace: str, label: str, again: bool = False) -> Path:
 # ---------- measuring ----------
 
 
-def measure(sim: Path, path: Path, work: Path) -> Measured:
-    """Every policy at an eighth, a quarter and half of the database."""
+def measure(sim: Path, path: Path, work: Path, policies: list[str] = POLICIES) -> Measured:
+    """Every policy (or those given) at an eighth, a quarter and half of the database."""
     pages = json.loads(gzip.decompress(path.read_bytes()))["page_count"]
     pools = {pool: round(pages / d) for pool, d in POOLS.items()}
     out = work / path.name.removesuffix(".trace.json.gz")
     frames = ",".join(str(f) for f in pools.values())
-    cmd = [str(sim), "--trace", str(path), "--policy", ",".join(POLICIES), "--frames", frames]
+    cmd = [str(sim), "--trace", str(path), "--policy", ",".join(policies), "--frames", frames]
     cmd += ["--read-ahead", "off", "--out", str(out)]
     subprocess.run(cmd, check=True, capture_output=True)
     sweep = json.loads(next(out.glob("**/sweep.json")).read_text(encoding="utf-8"))
@@ -450,6 +471,94 @@ def claims(
     return texts | {"site": json.dumps(numbers, ensure_ascii=False, indent=2) + "\n"}, failed
 
 
+# ---------- the hosted grid ----------
+
+
+def grid_changes(every: int, skew: str, seed: int) -> tuple[int | None, str | None, str | None]:
+    """capture.py's --seed, --param and --every for a grid cell and seed; None
+    where it is the scenario's own."""
+    return (
+        None if seed == 7 else seed,
+        None if skew == "1.1" else f"user=zipf({skew}, 1..100000)",
+        None if every == 3000 else f"Sales report={every}",
+    )
+
+
+def grid_capture(every: int, skew: str, seed: int, again: bool) -> Path:
+    changes = grid_changes(every, skew, seed)
+    if changes == (None, None, None):
+        return REPO / "traces" / "reports.trace.json.gz"
+    path = VARIANT_DIR / "grid" / f"reports-every-{every}-skew-{skew}-seed-{seed}.trace.json.gz"
+    return capture_to("reports", path, *changes, again)
+
+
+def grid_sentence(policy: str, pool: str, cells: list[list[list[int]]]) -> str:
+    """What one view of the grid shows, from its middle values (the page builds
+    the same sentence for every view; see site/grid.html)."""
+    share = {"1/8": "an eighth of", "1/4": "a quarter of", "1/2": "half"}[pool]
+    rows = [[mid for mid, _, _ in row] for row in cells]
+
+    def span_of(row: list[int]) -> str:
+        return span([v / 100 for v in row])
+
+    return (
+        f"With {share} the database in memory, {NAMES[policy]} reads "
+        f"{span_of(rows[0])} fewer pages than LRU with a sales report every "
+        f"{GRID_EVERY[0]:,} queries, and {span_of(rows[-1])} with one every {GRID_EVERY[-1]:,}."
+    )
+
+
+def grid(sim: Path, work: Path, again: bool) -> tuple[str, list[str]]:
+    """site/grid.json: for each policy, pool, report frequency and skew, the share
+    of LRU's disk reads it does without (median and range over the seeds, whole
+    percent); and every claim the page makes that the numbers contradict."""
+    keys = [(e, k, s) for e in GRID_EVERY for k in GRID_SKEW for s in GRID_SEEDS]
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
+        paths = dict(zip(keys, pool.map(lambda key: grid_capture(*key, again), keys), strict=True))
+        policies = ["lru", *GRID_POLICIES]
+        measured = dict(
+            zip(
+                keys,
+                pool.map(lambda key: measure(sim, paths[key], work, policies), keys),
+                strict=True,
+            )
+        )
+    return grid_data(measured)
+
+
+def grid_data(measured: dict[tuple[int, str, int], Measured]) -> tuple[str, list[str]]:
+    """grid()'s summary of the runs, keyed (every, skew, seed)."""
+    cells: dict[str, dict[str, list]] = {}
+    for policy in GRID_POLICIES:
+        cells[policy] = {}
+        for share in POOLS:
+            table = []
+            for e in GRID_EVERY:
+                row = []
+                for k in GRID_SKEW:
+                    seeds = [
+                        round(100 * measured[e, k, s].fewer(share, policy)) for s in GRID_SEEDS
+                    ]
+                    row.append([round(statistics.median(seeds)), min(seeds), max(seeds)])
+                table.append(row)
+            cells[policy][share] = table
+    failed = []
+    home = cells["innodb"]["1/2"]
+    if not min(mid for mid, _, _ in home[0]) > max(mid for mid, _, _ in home[-1]):
+        failed.append("on the grid, InnoDB-style at 1/2 saves more with frequent reports than rare")
+    data = {
+        "every": list(GRID_EVERY),
+        "skew": list(GRID_SKEW),
+        "seeds": list(GRID_SEEDS),
+        "home": {"every": GRID_HOME[0], "skew": GRID_HOME[1]},
+        "pools": list(POOLS),
+        "policies": {p: NAMES[p] for p in GRID_POLICIES},
+        "sentence": grid_sentence("innodb", "1/2", home),
+        "cells": cells,
+    }
+    return json.dumps(data, ensure_ascii=False, indent=1) + "\n", failed
+
+
 # ---------- tables ----------
 
 
@@ -543,7 +652,7 @@ def main() -> int:
     ap.add_argument(
         "--check",
         action="store_true",
-        help="fail if FINDINGS.md or README.md is stale; change nothing",
+        help="fail if FINDINGS.md, README.md or the site's numbers are stale; change nothing",
     )
     ap.add_argument("--recapture", action="store_true", help="capture the variants again first")
     args = ap.parse_args()
@@ -560,6 +669,9 @@ def main() -> int:
     }
     reread = {t: max(rereads(trace_path(t, v)) for v in TRACES[t].variants) for t in TRACES}
     texts, failed = claims(m, uses, reread, gap)
+    with tempfile.TemporaryDirectory() as tmp:
+        grid_json, grid_failed = grid(sim, Path(tmp), args.recapture)
+    failed += grid_failed
     blocks = {
         **texts,
         "results": results_table(m),
@@ -576,16 +688,17 @@ def main() -> int:
             stale.append(doc.name)
             if not args.check:
                 doc.write_text(new, encoding="utf-8")
-    old = SITE_NUMBERS.read_text(encoding="utf-8") if SITE_NUMBERS.exists() else ""
-    if old != texts["site"]:
-        stale.append("site/headline.json")
-        if not args.check:
-            SITE_NUMBERS.write_text(texts["site"], encoding="utf-8")
+    for path, text in [(SITE_NUMBERS, texts["site"]), (SITE_GRID, grid_json)]:
+        old = path.read_text(encoding="utf-8") if path.exists() else ""
+        if old != text:
+            stale.append(str(path.relative_to(REPO)))
+            if not args.check:
+                path.write_text(text, encoding="utf-8")
     if args.check:
         print(
             f"{', '.join(stale)} out of date: run verify/findings.py"
             if stale
-            else "FINDINGS.md, README.md and site/headline.json are up to date"
+            else "FINDINGS.md, README.md, site/headline.json and site/grid.json are up to date"
         )
         return 1 if failed or stale else 0
     print(f"written: {', '.join(stale) or 'nothing changed'}; {len(failed)} claim(s) fail")

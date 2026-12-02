@@ -245,3 +245,82 @@ def test_the_saving_share_says_all_rather_than_over_100_percent() -> None:
     )
     text = findings.warm_text({("oltp", "seed 7"): 0.9, ("ranges", "seed 7"): 0.75})
     assert "75% to 90% of the saving (the least on `ranges` at seed 7)" in text
+
+
+def grid_run(innodb: float, arc: float = 0.98) -> Measured:
+    """LRU reads 1,000 pages in every pool; InnoDB-style reads `innodb` of that."""
+    pools = {"1/8": 100, "1/4": 200, "1/2": 400}
+    reads = {"lru": 1000, "innodb": round(1000 * innodb), "arc": round(1000 * arc)}
+    reads |= {"pg": 900, "sieve": 800, "s3fifo": 850}
+    return Measured(
+        800, pools, {(pool, p): Point(r, None) for pool in pools for p, r in reads.items()}
+    )
+
+
+def grid_runs(rare: float = 0.9) -> dict:
+    """Reports every 1,000 queries save 40% (a seed at 38%), every 10,000 `1 - rare`."""
+    share = {1000: 0.6, 3000: 0.75, 10000: rare}
+    return {
+        (e, k, s): grid_run(share[e] + (0.02 if (e, s) == (1000, 11) else 0), arc=1.01)
+        for e in findings.GRID_EVERY
+        for k in findings.GRID_SKEW
+        for s in findings.GRID_SEEDS
+    }
+
+
+def test_the_grid_gives_each_cell_its_middle_and_range_over_the_seeds() -> None:
+    text, failed = findings.grid_data(grid_runs())
+    data = json.loads(text)
+    assert failed == []
+    assert data["cells"]["innodb"]["1/2"][0] == [[40, 38, 40]] * 3
+    assert data["cells"]["innodb"]["1/2"][-1] == [[10, 10, 10]] * 3
+    assert data["cells"]["arc"]["1/8"][1] == [[-1, -1, -1]] * 3
+    assert data["sentence"] == (
+        "With half the database in memory, InnoDB-style reads 40% fewer pages than LRU "
+        "with a sales report every 1,000 queries, and 10% with one every 10,000."
+    )
+    assert data["home"] == {"every": 3000, "skew": "1.1"}
+    assert list(data["policies"]) == list(findings.GRID_POLICIES)
+
+
+def test_the_grid_fails_if_frequent_reports_stop_saving_more() -> None:
+    _, failed = findings.grid_data(grid_runs(rare=0.6))
+    assert failed == ["on the grid, InnoDB-style at 1/2 saves more with frequent reports than rare"]
+
+
+def test_the_grid_sentence_reads_a_range_and_a_loss() -> None:
+    cells = [
+        [[34, 34, 35], [39, 38, 39], [44, 44, 44]],
+        [[0, 0, 0]] * 3,
+        [[-1, -2, 0], [2, 2, 2], [5, 4, 5]],
+    ]
+    assert findings.grid_sentence("arc", "1/8", cells) == (
+        "With an eighth of the database in memory, ARC reads 34–44% fewer pages than LRU "
+        "with a sales report every 1,000 queries, and -1% to 5% with one every 10,000."
+    )
+
+
+def test_the_grid_uses_the_scenario_itself_for_its_home_cell() -> None:
+    assert findings.grid_changes(3000, "1.1", 7) == (None, None, None)
+    assert findings.grid_changes(1000, "0.9", 11) == (
+        11,
+        "user=zipf(0.9, 1..100000)",
+        "Sales report=1000",
+    )
+    home = findings.grid_capture(3000, "1.1", 7, again=False)
+    assert home == findings.REPO / "traces" / "reports.trace.json.gz"
+
+
+def test_a_reused_grid_variant_must_record_its_every(tmp_path: Path, monkeypatch) -> None:
+    import gzip
+
+    monkeypatch.setattr(findings, "VARIANT_DIR", tmp_path)
+    path = tmp_path / "grid" / "reports-every-1000-skew-1.1-seed-7.trace.json.gz"
+    path.parent.mkdir()
+    path.write_bytes(gzip.compress(json.dumps({"variant": {}}).encode()))
+    with pytest.raises(SystemExit, match="records {}; run with --recapture"):
+        findings.grid_capture(1000, "1.1", 7, again=False)
+    path.write_bytes(
+        gzip.compress(json.dumps({"variant": {"every": ["Sales report=1000"]}}).encode())
+    )
+    assert findings.grid_capture(1000, "1.1", 7, again=False) == path
