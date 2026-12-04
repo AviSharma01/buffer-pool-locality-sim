@@ -70,3 +70,9 @@ Checks: `cargo test` in `sim/`, `pytest` in `capture/`, and the scripts in
 The workloads were written for this project, and the InnoDB- and
 PostgreSQL-style policies are models of those systems' eviction, not the
 systems. [FINDINGS.md](FINDINGS.md) says what the findings do and don't cover.
+
+## License
+
+[MIT](LICENSE). The fonts in `site/fonts` are Adobe's Source Serif 4, Source
+Sans 3 and Source Code Pro, unchanged, under the SIL Open Font License (the
+OFL files beside them).

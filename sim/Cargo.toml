@@ -3,6 +3,7 @@ name = "sim"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
+license = "MIT"
 
 # The engine is a library (no file I/O, no clocks) so the CLI and a future
 # WebAssembly build can share it. The CLI binary is a thin wrapper.
