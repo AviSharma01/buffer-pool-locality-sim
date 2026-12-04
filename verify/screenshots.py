@@ -3,8 +3,9 @@
 
     python verify/screenshots.py    # writes docs/sweep.png and docs/viewer.png
 
-Both come from the shipped traces at a fixed size in light mode, so running
-this again after the pages change gives comparable pictures. Needs Playwright.
+Both come from the shipped traces at a fixed width in light mode (the viewer
+at its full height, timeline included), so running this again after the pages
+change gives comparable pictures. Needs Playwright.
 """
 
 from __future__ import annotations
@@ -79,6 +80,13 @@ def main() -> int:
         page.evaluate("bpsim.jump(Math.floor(bpsim.accesses() * 0.6))")
         page.evaluate("document.fonts.ready.then(() => true)")
         page.wait_for_timeout(300)  # the jump's transition
+        # The whole page, so the timeline is in view and the dock steps aside
+        # (docked, it would cover the page's bottom edge and clip its labels).
+        tall = page.evaluate("document.documentElement.scrollHeight")
+        page.set_viewport_size({"width": WIDTH, "height": tall})
+        page.wait_for_timeout(400)
+        if page.evaluate("bpsim.docked()"):
+            raise SystemExit("the timeline is still docked; the screenshot would clip it")
         page.screenshot(path=DOCS / "viewer.png")
         browser.close()
     for name in ("sweep.png", "viewer.png"):
