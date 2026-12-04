@@ -52,7 +52,7 @@ FRONT = HERE / "index.html"
 NUMBERS = HERE / "headline.json"
 GRID = HERE / "grid.html"
 GRID_NUMBERS = HERE / "grid.json"
-REPO_URL = "https://github.com/AviSharma01/buffer-pool-locality-sim"
+REPO_URL = "https://github.com/AviSharma01/bufferpool-replay"
 
 
 @dataclass(frozen=True)

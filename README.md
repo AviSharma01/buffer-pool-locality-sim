@@ -1,4 +1,4 @@
-# buffer-pool-locality-sim
+# bufferpool-replay
 
 Replays real SQLite page reads through nine buffer-pool eviction policies, to
 see how much memory each one needs for the same work.
