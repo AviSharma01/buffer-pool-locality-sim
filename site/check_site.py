@@ -183,8 +183,9 @@ DRAWN = {
     "sweep": "document.querySelectorAll('#chart polyline').length >= 9"
     " && $('answer').textContent !== ''",
     "grid": "document.querySelectorAll('.cell').length === 9"
-    " && document.querySelectorAll('[data-policy]').length >= 5",
+    " && document.querySelectorAll('[data-policy]').length >= 5 && !$('themeBtn').hidden",
     "index": f"document.querySelectorAll('.stop').length === {len(build_site.STOPS)}"
+    " && !$('themeBtn').hidden"
     f" && document.querySelectorAll('.pages a').length === {len(build_site.PAGES)}"
     " && [...document.images].every(i => i.complete && i.naturalWidth > 0)",
 }
@@ -218,6 +219,8 @@ CONTROLS = {
         "#howClose",
     ],
     "sweep": ["#mTime", "#sHdd", "#sSsd", "#mReads", "#themeBtn", "#themeBtn"],
+    "index": ["#themeBtn", "#themeBtn"],
+    "grid": ["#themeBtn", "#themeBtn"],
 }
 LINKED = """([at, open, drawn]) => view.at === at && view.focus === open
   && view.drawn.size === drawn.length && drawn.every(p => view.drawn.has(p))"""
@@ -295,12 +298,54 @@ def visit(page, url: str, kind: str, name: str, label: str | None) -> list[str]:
         f"() => {{ const $ = id => document.getElementById(id); return {test}; }}"
     ):
         problems.append(f"{name}: content not drawn, or not under its hosted name")
+    home = {"viewer": "#home", "sweep": "#home", "grid": ".eyebrow a"}.get(kind)
+    if home and not page.evaluate(
+        """s => { const a = document.querySelector(s);
+        return !!a && a.checkVisibility() && a.textContent === "← Buffer pool replay"
+          && a.getAttribute("href") === "../"; }""",
+        home,
+    ):
+        problems.append(f"{name}: no '← Buffer pool replay' link to the front page")
     for selector in CONTROLS.get(kind, []):
         page.click(selector)
         page.wait_for_timeout(150)
     if kind == "grid":
         problems += check_grid_views(page, name)
     return problems + [f"{name}: blocked {b}" for b in page.evaluate("window.__blocked")]
+
+
+# The theme a page shows, what its button offers, and the previews it picks.
+THEME_NOW = """() => ({theme: getComputedStyle(document.body).backgroundColor,
+  offer: document.getElementById('themeBtn').getAttribute('aria-label'),
+  previews: [...document.querySelectorAll('picture img')]
+    .map(i => i.currentSrc.split('/').pop())})"""
+
+
+def check_theme_button(browser, base: str) -> list[str]:
+    """On a dark Mac, the front page's button turns it light, with light
+    previews; the grid and a replay then open light too."""
+    problems: list[str] = []
+    errors: list[str] = []
+    ctx, page = open_page(browser, "dark", {"width": 1280, "height": 900}, errors, base)
+    page.goto(base, wait_until="networkidle")
+    dark = page.evaluate(THEME_NOW)
+    if dark["offer"] != "Switch to light" or not all("dark" in p for p in dark["previews"]):
+        problems.append(f"index.html on a dark system: {dark}")
+    page.click("#themeBtn")
+    page.wait_for_timeout(300)
+    light = page.evaluate(THEME_NOW)
+    if (
+        light["offer"] != "Switch to dark"
+        or light["theme"] == dark["theme"]
+        or not all("light" in p for p in light["previews"])
+    ):
+        problems.append(f"index.html's theme button didn't turn it light: {light}")
+    for path in ("grid/", build_site.PAGES[0].name + "/"):
+        page.goto(base + path, wait_until="networkidle")
+        if page.evaluate("document.documentElement.dataset.theme") != "light":
+            problems.append(f"{path}: didn't keep the theme picked on the front page")
+    ctx.close()
+    return problems + [f"theme button: {e}" for e in errors]
 
 
 def open_page(browser, theme: str, viewport: dict, errors: list[str], base: str):
@@ -350,6 +395,7 @@ def check_browser(site: Path) -> list[str]:
                 )
             problems += [f"{path or 'index.html'} (phone): {e}" for e in errors]
             ctx.close()
+        problems += check_theme_button(browser, base)
         stop = build_site.STOPS[0]
         errors = []
         ctx, page = open_page(browser, "light", {"width": 1280, "height": 900}, errors, base)

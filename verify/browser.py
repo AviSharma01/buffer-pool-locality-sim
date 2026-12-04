@@ -96,6 +96,8 @@ def runs(work: Path) -> list[tuple[str, Path, list[str]]]:
 
 def check_page(page: Page, label: str, trace: Path, run: dict, width: int) -> list[str]:
     problems = []
+    if page.is_visible("#home"):
+        problems.append("a page the CLI wrote links to a front page it doesn't have")
     accesses = page.evaluate("bpsim.accesses()")
     for storage in model.PROFILES:
         page.click("#sSsd" if storage == "ssd" else "#sHdd")
@@ -202,6 +204,24 @@ def check_interaction(page: Page, run_file: Path) -> list[str]:
     page.wait_for_function("() => !bpsim.playing()", timeout=60_000)
     if page.query_selector_all("#slist .place.on") == []:
         problems.append("the race finished without placing any pool")
+    # The winner in the accent, 2nd and 3rd outlined, the rest plain.
+    tags = page.eval_on_selector_all(
+        "#slist .place.on", "ps => ps.map(p => [p.textContent, p.className])"
+    )
+    for text, cls in tags:
+        want = {"1st": "p1", "2nd": "p2", "3rd": "p3"}.get(text)
+        marks = [c for c in cls.split() if c in ("p1", "p2", "p3")]
+        if marks != ([want] if want else []):
+            problems.append(f"the {text} place is drawn as {marks or 'plain'}")
+    # Only Play is solid ink; a control that is on is tinted.
+    solid = page.evaluate(
+        """() => { const ink = getComputedStyle(document.getElementById('play')).backgroundColor;
+        return [...document.querySelectorAll('.top button[aria-pressed="true"]')]
+          .filter(b => getComputedStyle(b).backgroundColor === ink)
+          .map(b => b.id || b.textContent); }"""
+    )
+    if solid:
+        problems.append(f"switched-on controls look like Play: {solid}")
     page.click("#mStep")
     old = json.loads(run_file.read_text(encoding="utf-8"))
     old["version"] -= 1
@@ -759,6 +779,8 @@ def check_sweep_page(page: Page, sweep: dict, measure: str) -> list[str]:
     problems = []
     if page.evaluate("document.documentElement.scrollWidth > innerWidth"):
         problems.append("the page scrolls sideways")
+    if page.is_visible("#home"):
+        problems.append("a sweep the CLI wrote links to a front page it doesn't have")
     policies = drawn(sweep["policies"])
     lines = page.evaluate(
         "[...document.querySelectorAll('#chart polyline')].map(l => l.getAttribute('points'))"

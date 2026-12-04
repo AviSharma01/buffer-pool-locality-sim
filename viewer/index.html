@@ -60,12 +60,18 @@ button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visi
 .name{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .name h1{font-family:var(--f-display);font-weight:600;font-size:22px;letter-spacing:-.01em;margin:0}
 .name span{font-size:12.5px;color:var(--muted)}
+.name .home{flex-basis:100%;margin:0 0 -6px;font-size:12.5px;color:var(--muted);text-underline-offset:3px;text-decoration-thickness:1px}
+.name .home:hover{color:var(--ink)}
 .ctrl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .seg{display:inline-flex;background:var(--panel);border-radius:6px;padding:3px;margin-right:6px}
 .seg button{background:transparent;height:26px}
-.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+/* "on" is a tint with an accent edge; solid ink is kept for Play alone */
+.seg button[aria-pressed="true"],#allBtn[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,var(--bg));color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
 #play{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:88px}
-#allBtn[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+/* the speed menu drawn like the buttons beside it (Safari ignores a plain select's styling) */
+.pick{position:relative;display:inline-flex}
+.pick select{-webkit-appearance:none;appearance:none;padding:0 27px 0 12px}
+.pick::after{content:"";position:absolute;right:12px;top:50%;width:5px;height:5px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
 .icon{width:32px;padding:0}
 .warn{margin:0;padding:10px 14px;background:color-mix(in srgb,var(--miss) 10%,var(--bg));border-radius:4px;color:var(--miss);font-size:13px}
 
@@ -182,7 +188,10 @@ html:has(#dock:not([hidden])){scroll-padding-bottom:92px}
 .srow.on .n{color:var(--ink);font-weight:500}
 .srow .h{font-family:var(--f-mono);font-size:13.5px;font-variant-numeric:tabular-nums;text-align:right}
 .srow .d{grid-column:1 / -1;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.place{position:absolute;right:8px;top:-7px;font-size:10.5px;padding:0 6px;border-radius:3px;background:var(--ink);color:var(--bg);opacity:0;transition:opacity .2s}
+.place{position:absolute;right:8px;top:-7px;font-size:10.5px;padding:0 6px;border-radius:3px;border:1px solid var(--line);background:var(--bg);color:var(--muted);opacity:0;transition:opacity .2s}
+/* the winner in the accent, 2nd and 3rd outlined in ink, the rest quiet */
+.place.p1{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
+.place.p2,.place.p3{border-color:var(--ink);color:var(--ink)}
 .place.on{opacity:1}
 .snote{font-size:11.5px;color:var(--muted);margin:10px 10px 0}
 
@@ -366,7 +375,7 @@ body.dragging #drop,body.dragging .app{outline:2px dashed var(--muted);outline-o
 
 <div class="app" id="app" hidden>
   <header class="top">
-    <div class="name"><h1 id="title"></h1><span id="sub"></span></div>
+    <div class="name"><a class="home" id="home" href="../" hidden>← Buffer pool replay</a><h1 id="title"></h1><span id="sub"></span></div>
     <div class="tools"><span class="hint" id="howHint" hidden>New here?</span><button type="button" id="howBtn" aria-haspopup="dialog">How it works</button>
       <button type="button" class="soundpill" id="soundBtn" aria-pressed="false" title="A soft pop when the pools on screen change (rising as one arrives, falling as one leaves), and a tune when a race is won"><span class="sp"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/><path class="w" d="M11.5 5.5c.8.7 1.2 1.6 1.2 2.5s-.4 1.8-1.2 2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path class="x" d="M11 6l3 4M14 6l-3 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>Sound <span class="st" id="soundState">off</span></button>
       <button type="button" class="icon" id="themeBtn"></button></div>
@@ -383,7 +392,7 @@ body.dragging #drop,body.dragging .app{outline:2px dashed var(--muted);outline-o
       <button type="button" class="icon" id="prev" aria-label="Previous read">◀</button>
       <button type="button" id="play">Play</button>
       <button type="button" class="icon" id="next" aria-label="Next read">▶</button>
-      <select id="speed" aria-label="Speed"><option value="1.8">0.5×</option><option value="1" selected>1×</option><option value="0.5">2×</option></select>
+      <span class="pick"><select id="speed" aria-label="Speed"><option value="1.8">0.5×</option><option value="1" selected>1×</option><option value="0.5">2×</option></select></span>
     </div>
   </header>
   <p class="warn" id="warn" hidden></p>
@@ -638,6 +647,7 @@ function start(data) {
   $("app").hidden = false;
   $("title").textContent = LABELS.title || `${state.data.scenario}.db`;
   if (LABELS.title) document.title = LABELS.title;
+  $("home").hidden = !LABELS.hosted; // the local tool's pages have no front page
   const cap = Math.max(...state.data.runs.map(r => r.summary.read_ahead_cap));
   const queries = `${state.data.queries.length} quer${state.data.queries.length === 1 ? "y" : "ies"}`;
   const frames = `${state.frames} frame${state.frames === 1 ? "" : "s"}`;
@@ -2293,7 +2303,7 @@ function setModeUI() {
   $("play").textContent = view.mode === "race" ? "Race" : "Play";
 }
 function clearPlaces() {
-  for (const b of Object.values(state.rows)) b.querySelector(".place").classList.remove("on");
+  for (const b of Object.values(state.rows)) b.querySelector(".place").classList.remove("on", "p1", "p2", "p3");
 }
 function setMode(m) {
   if (m === view.mode) return;
@@ -2397,6 +2407,7 @@ function placeRacers() {
       const pl = state.rows[p].querySelector(".place");
       pl.textContent = ["1st", "2nd", "3rd"][i] || i + 1 + "th";
       pl.classList.add("on");
+      if (i < 3) pl.classList.add(`p${i + 1}`);
     });
 }
 /* a pool drawn while the race runs joins where its own pace puts it now */
