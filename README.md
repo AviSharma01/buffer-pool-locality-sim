@@ -3,6 +3,9 @@
 Replays real SQLite page reads through nine buffer-pool eviction policies, to
 see how much memory each one needs for the same work.
 
+**[Live demo](https://avisharma01.github.io/bufferpool-replay/)**: step through a
+query page by page, compare the memory curves, and vary the workload.
+
 ![Pages read from disk per query against pool size, for each policy](docs/sweep.png)
 
 ## What it found

@@ -53,6 +53,14 @@ NUMBERS = HERE / "headline.json"
 GRID = HERE / "grid.html"
 GRID_NUMBERS = HERE / "grid.json"
 REPO_URL = "https://github.com/AviSharma01/bufferpool-replay"
+SITE_URL = "https://avisharma01.github.io/bufferpool-replay/"  # where Pages serves _site/
+CARD = HERE / "card.html"  # the picture a shared link shows, made at build time
+ICON = HERE / "favicon.svg"
+FRONT_ABOUT = (
+    "Real SQLite queries replayed page by page through nine buffer-pool eviction policies, "
+    "from plain LRU to the rules PostgreSQL and InnoDB use."
+)
+GRID_ABOUT = "How much each policy saves over LRU as full-table reports run more or less often."
 
 
 @dataclass(frozen=True)
@@ -218,11 +226,48 @@ def policy(page: str) -> str:
     return "; ".join(parts)
 
 
-def lock(page: str, prefix: str) -> str:
-    """Host the fonts and add the policy. The policy is computed last, from the
-    page as served, so every hash matches."""
+@dataclass(frozen=True)
+class Share:
+    """How a page introduces itself when its link is shared, and its tab icon."""
+
+    path: str  # on the site, as "" or "grid/"
+    title: str
+    description: str
+
+
+def head_tags(share: Share, prefix: str, page: str) -> str:
+    """The tab icons, and the title, words and picture a shared link shows (the
+    picture's address must be absolute)."""
+    esc = html.escape
+    tags = [
+        f'<link rel="icon" href="{prefix}favicon.svg" type="image/svg+xml">',
+        f'<link rel="icon" href="{prefix}favicon-32.png" sizes="32x32" type="image/png">',
+        f'<link rel="apple-touch-icon" href="{prefix}apple-touch-icon.png">',
+        '<meta property="og:type" content="website">',
+        '<meta property="og:site_name" content="Buffer pool replay">',
+        f'<meta property="og:title" content="{esc(share.title)}">',
+        f'<meta property="og:description" content="{esc(share.description)}">',
+        f'<meta property="og:url" content="{SITE_URL}{share.path}">',
+        f'<meta property="og:image" content="{SITE_URL}card.png">',
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        '<meta property="og:image:alt" content="Which pages should a database keep in memory? '
+        'Real SQLite queries, replayed page by page through nine eviction policies.">',
+        '<meta name="twitter:card" content="summary_large_image">',
+    ]
+    if '<meta name="description"' not in page:
+        tags.insert(0, f'<meta name="description" content="{esc(share.description)}">')
+    return "\n".join(tags) + "\n"
+
+
+def lock(page: str, prefix: str, share: Share) -> str:
+    """Host the fonts, add the icons and share tags, then the policy. The policy
+    is computed last, from the page as served, so every hash matches."""
     if page.count(CHARSET) != 1:
         raise ValueError("the page's head changed: update CHARSET in build_site.py")
+    if page.count("</head>") != 1:
+        raise ValueError("the page needs exactly one </head>")
+    page = page.replace("</head>", head_tags(share, prefix, page) + "</head>", 1)
     page = page.replace("<style>", "<style>\n" + font_css(prefix), 1)
     meta = f'<meta http-equiv="Content-Security-Policy" content="{policy(page)}">\n'
     return page.replace(CHARSET, CHARSET + meta, 1)
@@ -233,7 +278,7 @@ def json_block(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
 
 
-def harden(page: str, prefix: str, labels: dict | None = None) -> str:
+def harden(page: str, prefix: str, share: Share, labels: dict | None = None) -> str:
     """An engine-made page, ready for the web: Google Fonts swapped for the
     hosted files, the names block added, then the policy."""
     if page.count(GOOGLE_FONTS) != 1:
@@ -244,7 +289,7 @@ def harden(page: str, prefix: str, labels: dict | None = None) -> str:
     if labels:
         block = f'<script id="labels" type="application/json">{json_block(labels)}</script>\n'
         page = page.replace("</head>", block + "</head>", 1)
-    return lock(page, prefix)
+    return lock(page, prefix, share)
 
 
 def fill(template: str, slots: dict[str, str], what: str = "front page") -> str:
@@ -389,16 +434,30 @@ def preview(stop: int, theme: str) -> str:
     return f"previews/stop-{stop}-{theme}.png"
 
 
+def public_command(page: Page) -> str:
+    """The command a reader runs from the repository to make this page."""
+    frames = VIEWER_FRAMES if page.kind == "viewer" else "sweep"
+    return f"sim --trace traces/{page.trace} --policy all --frames {frames}"
+
+
 def render(sim: Path, page: Page, work: Path) -> str:
-    """The page exactly as the CLI writes it for this trace."""
+    """The page as the CLI writes it for this trace, its "Made with" command the
+    one a reader can run (the engine records this machine's paths)."""
     out = work / page.name
     frames = VIEWER_FRAMES if page.kind == "viewer" else "sweep"
-    cmd = [str(sim), "--trace", str(REPO / "traces" / page.trace), "--policy", "all"]
-    subprocess.run([*cmd, "--frames", frames, "--out", str(out)], check=True, capture_output=True)
+    args = ["--trace", str(REPO / "traces" / page.trace), "--policy", "all"]
+    args += ["--frames", frames, "--out", str(out)]
+    subprocess.run([str(sim), *args], check=True, capture_output=True)
     found = list(out.rglob("viewer.html" if page.kind == "viewer" else "sweep.html"))
     if len(found) != 1:
         raise RuntimeError(f"{page.name}: expected one page from the engine, found {len(found)}")
-    return found[0].read_text(encoding="utf-8")
+    text = found[0].read_text(encoding="utf-8")
+    made = json.dumps("sim " + " ".join(args))[1:-1]  # as the engine writes it (command_line)
+    if page.kind == "sweep":
+        if text.count(made) != 1:
+            raise RuntimeError(f"{page.name}: the engine's command isn't in the page as expected")
+        text = text.replace(made, json.dumps(public_command(page))[1:-1])
+    return text
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -418,6 +477,44 @@ def png_size(path: Path) -> tuple[int, int]:
     """Its size in CSS pixels: the pictures are taken at 2x."""
     head = path.read_bytes()[16:24]
     return int.from_bytes(head[:4], "big") // 2, int.from_bytes(head[4:], "big") // 2
+
+
+def take_card_and_icons(site: Path) -> None:
+    """The picture a shared link shows (card.png, 1200 x 630, from card.html: the
+    question and what the site holds, in type) and the tab icons (favicon.svg, and
+    PNGs for browsers that don't take SVG). card.html itself isn't published."""
+    from playwright.sync_api import sync_playwright
+
+    shutil.copyfile(ICON, site / "favicon.svg")
+    card = fill(CARD.read_text(encoding="utf-8"), {}, "card")
+    work = site / "_card"
+    work.mkdir()
+    (work / "index.html").write_text(
+        card.replace("<style>", "<style>\n" + font_css("../"), 1), encoding="utf-8"
+    )
+    server = serve(site)
+    base = f"http://127.0.0.1:{server.server_address[1]}/"
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 1200, "height": 630})
+            page.goto(base + "_card/", wait_until="networkidle")
+            page.evaluate("document.fonts.ready")
+            page.screenshot(path=str(site / "card.png"))
+            # The tab icon keeps its round corners; iOS rounds its own, so its icon is square.
+            for name, px, square in [
+                ("favicon-32.png", 32, False),
+                ("apple-touch-icon.png", 180, True),
+            ]:
+                page.set_viewport_size({"width": px, "height": px})
+                page.goto(base + "favicon.svg")
+                if square:
+                    page.evaluate("document.documentElement.style.background = '#1f4f7a'")
+                page.screenshot(path=str(site / name), omit_background=not square)
+            browser.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(work)
 
 
 def take_previews(site: Path) -> dict[int, tuple[int, int]]:
@@ -467,12 +564,16 @@ def build(out: Path = OUT) -> list[Path]:
         for page in PAGES:
             (out / page.name).mkdir()
             labels = {"title": page.label, "hosted": True}
-            served = harden(render(sim, page, Path(tmp)), "../", labels)
+            share = Share(f"{page.name}/", f"{page.label} · Buffer pool replay", page.about)
+            served = harden(render(sim, page, Path(tmp)), "../", share, labels)
             (out / page.name / "index.html").write_text(served, encoding="utf-8")
     (out / "grid").mkdir()
-    (out / "grid" / "index.html").write_text(lock(grid_page(), "../"), encoding="utf-8")
+    grid = Share("grid/", "Reports and users, varied · Buffer pool replay", GRID_ABOUT)
+    (out / "grid" / "index.html").write_text(lock(grid_page(), "../", grid), encoding="utf-8")
+    take_card_and_icons(out)
     sizes = take_previews(out)
-    (out / "index.html").write_text(lock(front_page(sizes), ""), encoding="utf-8")
+    front = Share("", "Buffer pool replay", FRONT_ABOUT)
+    (out / "index.html").write_text(lock(front_page(sizes), "", front), encoding="utf-8")
     return sorted(p for p in out.rglob("*") if p.is_file())
 
 

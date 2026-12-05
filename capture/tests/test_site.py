@@ -27,12 +27,15 @@ PAGE = (
 )
 
 
+SHARE = build_site.Share("x/", "A page · Buffer pool replay", "What it shows")
+
+
 def sha(text: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
 
 
 def test_fonts_are_hosted_not_fetched() -> None:
-    out = build_site.harden(PAGE, "../")
+    out = build_site.harden(PAGE, "../", SHARE)
     assert "fonts.googleapis" not in out and "fonts.gstatic" not in out
     for family, file, _ in build_site.FONT_FACES:
         assert f'font-family:"{family}"' in out
@@ -64,7 +67,7 @@ def test_the_fonts_are_adobes_originals_with_their_licences() -> None:
 
 
 def test_the_policy_allows_exactly_the_pages_own_code() -> None:
-    out = build_site.harden(PAGE, "../")
+    out = build_site.harden(PAGE, "../", SHARE)
     policy = check_site.META.search(out)["policy"]
     style = build_site.STYLE.search(out)["body"]  # with the font rules added
     assert f"script-src {sha('console.log(1)')};" in policy
@@ -96,19 +99,21 @@ def test_the_policy_allows_exactly_the_pages_own_code() -> None:
 )
 def test_harden_refuses_pages_it_cant_lock_down(page: str, error: str) -> None:
     with pytest.raises(ValueError, match=error):
-        build_site.harden(page, "../")
+        build_site.harden(page, "../", SHARE)
 
 
 def test_the_real_templates_harden_and_pass_the_static_check() -> None:
     for template in ["index.html", "sweep.html"]:
-        page = build_site.harden((REPO / "viewer" / template).read_text(), "../", {"title": "T"})
+        page = build_site.harden(
+            (REPO / "viewer" / template).read_text(), "../", SHARE, {"title": "T"}
+        )
         assert check_site.check_page(template, page) == []
     sizes = {i: (600, 300) for i in range(1, len(build_site.STOPS) + 1)}
-    front = build_site.lock(build_site.front_page(sizes), "")
+    front = build_site.lock(build_site.front_page(sizes), "", SHARE)
     assert check_site.check_page("index.html", front) == []
     numbers = json.loads(build_site.NUMBERS.read_text())
     assert check_site.check_front(front, numbers) == []
-    grid = build_site.lock(build_site.grid_page(), "../")
+    grid = build_site.lock(build_site.grid_page(), "../", SHARE)
     assert check_site.check_page("grid/index.html", grid) == []
     data = json.loads(build_site.GRID_NUMBERS.read_text())
     assert check_site.check_grid(grid, front, data) == []
@@ -161,13 +166,13 @@ def test_a_grid_line_says_more_reads_for_a_loss_and_links_the_home_cell() -> Non
 
 def test_the_names_block_is_data_not_code() -> None:
     out = build_site.harden(
-        PAGE, "../", {"title": "Shop </script><script>alert(1)", "hosted": True}
+        PAGE, "../", SHARE, {"title": "Shop </script><script>alert(1)", "hosted": True}
     )
     block = re.search(r'<script id="labels" type="application/json">(.*?)</script>', out, re.S)
     assert block and "</script>" not in block[1], "a '<' in a name can't close the tag"
     assert json.loads(block[1]) == {"title": "Shop </script><script>alert(1)", "hosted": True}
     assert sha(block[1]) not in check_site.META.search(out)["policy"], "data gets no hash"
-    assert '<script id="labels"' not in build_site.harden(PAGE, "../"), "no names, no block"
+    assert '<script id="labels"' not in build_site.harden(PAGE, "../", SHARE), "no names, no block"
 
 
 def test_the_front_page_refuses_a_missing_or_unknown_slot() -> None:
@@ -211,7 +216,7 @@ def test_links_must_lead_to_a_file_on_the_site(tmp_path: Path) -> None:
 
 
 def test_the_static_check_catches_a_page_that_isnt_locked_down() -> None:
-    good = build_site.harden(PAGE, "../")
+    good = build_site.harden(PAGE, "../", SHARE)
     assert check_site.check_page("p", good) == []
     changed = good.replace("console.log(1)", "console.log(2)")
     assert "hashes don't match" in check_site.check_page("p", changed)[0]
@@ -272,3 +277,48 @@ def test_colours_stay_readable_for_everyone(page: str) -> None:
                 assert contrast(t[name], t["bg"]) >= 3, f"{page}: --{name} too faint to see"
             # Apart by lightness, not only hue, so colour-blind readers tell them apart.
             assert abs(lightness(t["hit"])[1] - lightness(t["miss"])[1]) >= 10, page
+
+
+def test_every_page_gets_its_icons_and_share_tags() -> None:
+    page = build_site.harden(
+        PAGE, "../", build_site.Share("shop/", "Shop · Buffer pool replay", "D")
+    )
+    assert check_site.check_share("shop/index.html", page) == []
+    assert '<meta name="description" content="D">' in page
+    assert f'<meta property="og:url" content="{build_site.SITE_URL}shop/">' in page
+    no_icon = page.replace('<link rel="apple-touch-icon" href="../apple-touch-icon.png">\n', "")
+    assert (
+        'no <link rel="apple-touch-icon"' in check_site.check_share("shop/index.html", no_icon)[0]
+    )
+    front = build_site.lock(
+        "<html><head>\n" + build_site.CHARSET + "<style></style></head></html>", "", SHARE
+    )
+    assert '<link rel="icon" href="favicon.svg" type="image/svg+xml">' in front
+
+
+def test_share_text_is_escaped() -> None:
+    share = build_site.Share("x/", 'A "quoted" <title>', "D & E")
+    tags = build_site.head_tags(share, "", "<head>")
+    assert 'content="A &quot;quoted&quot; &lt;title&gt;"' in tags and "D &amp; E" in tags
+
+
+def test_a_sweep_says_the_command_a_reader_runs() -> None:
+    reports = next(p for p in build_site.PAGES if p.name == "reports")
+    assert build_site.public_command(reports) == (
+        "sim --trace traces/reports.trace.json.gz --policy all --frames sweep"
+    )
+
+
+def test_the_served_files_carry_no_machine_path(tmp_path: Path) -> None:
+    (tmp_path / "reports").mkdir()
+    reports = next(p for p in build_site.PAGES if p.name == "reports")
+    good = f'<script>{{"command":"{build_site.public_command(reports)}"}}</script>'
+    (tmp_path / "reports" / "index.html").write_text(good)
+    assert check_site.check_served_text(tmp_path) == []
+    leaky = good.replace("traces/", "/home/runner/work/bufferpool-replay/traces/")
+    (tmp_path / "reports" / "index.html").write_text(leaky)
+    found = check_site.check_served_text(tmp_path)
+    assert "contains a machine path (/home/)" in found[0] and "'Made with' says" in found[1]
+    (tmp_path / "reports" / "index.html").write_text(good)
+    (tmp_path / "x.txt").write_text("C:\\Users\\avi\\site")
+    assert check_site.check_served_text(tmp_path) == ["x.txt: contains a machine path (C:\\)"]

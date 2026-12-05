@@ -41,7 +41,18 @@ import build_site  # noqa: E402
 PAGE_LIMIT = 1_500_000  # bytes; the viewer pages are ~0.5 MB
 PICTURE_LIMIT = 300_000
 SITE_LIMIT = 5_000_000
-ALLOWED_URLS = (build_site.REPO_URL, "http://www.w3.org/2000/svg")
+ALLOWED_URLS = (build_site.REPO_URL, build_site.SITE_URL, "http://www.w3.org/2000/svg")
+# A path on the machine that built the site: never in what it serves.
+MACHINE = re.compile(r"/home/|/Users/|/tmp/|/private/var/|/var/folders/|\b[A-Za-z]:\\")
+PICTURES = {"card.png": (1200, 630), "favicon-32.png": (32, 32), "apple-touch-icon.png": (180, 180)}
+SHARE_TAGS = [
+    '<link rel="icon" href="{prefix}favicon.svg" type="image/svg+xml">',
+    '<link rel="icon" href="{prefix}favicon-32.png" sizes="32x32" type="image/png">',
+    '<link rel="apple-touch-icon" href="{prefix}apple-touch-icon.png">',
+    '<meta property="og:url" content="{site}{path}">',
+    '<meta property="og:image" content="{site}card.png">',
+    '<meta name="twitter:card" content="summary_large_image">',
+]
 META = re.compile(r'<meta http-equiv="Content-Security-Policy" content="(?P<policy>[^"]*)">\n')
 URL = re.compile(r"https?://[A-Za-z0-9./_#?=&%:+~-]+")
 # Links and pictures within the site: href, src and srcset attributes, and url() in CSS.
@@ -54,7 +65,7 @@ def expected() -> set[str]:
     fonts |= {f"fonts/{file}" for file in build_site.FONT_LICENCES}
     stops = range(1, len(build_site.STOPS) + 1)
     pictures = {build_site.preview(i, t) for i in stops for t in build_site.THEMES}
-    return pages | fonts | pictures
+    return pages | fonts | pictures | set(PICTURES) | {"favicon.svg"}
 
 
 def check_files(site: Path) -> list[str]:
@@ -94,15 +105,59 @@ def check_page(name: str, page: str) -> list[str]:
 
 
 def check_links(site: Path, name: str, page: str) -> list[str]:
-    """Every link and picture within the site points at a file that exists."""
+    """Every link and picture within the site points at a file that exists,
+    including the share tags' absolute addresses on the site."""
     problems = []
-    for m in LOCAL.finditer(page):
-        target = urldefrag(html.unescape(m[1] or m[2]).strip("'\""))[0]
+    absolute = [
+        (u, "../" * name.count("/") + u.removeprefix(build_site.SITE_URL))
+        for u in URL.findall(page)
+        if u.startswith(build_site.SITE_URL)
+    ]
+    local = [(None, html.unescape(m[1] or m[2]).strip("'\"")) for m in LOCAL.finditer(page)]
+    for shown, link in absolute + local:
+        target = urldefrag(link)[0]
         path = (site / name).parent / target
         if target.endswith("/") or target == "":
             path = path / "index.html"
         if not path.resolve().is_relative_to(site.resolve()) or not path.is_file():
-            problems.append(f"{name}: link to {target or './'} leads nowhere")
+            problems.append(f"{name}: link to {shown or target or './'} leads nowhere")
+    return problems
+
+
+def check_share(name: str, page: str) -> list[str]:
+    """The tab icons and the share tags, pointing at this page and the card."""
+    path = name.removesuffix("index.html")
+    want = [
+        t.format(prefix="../" * path.count("/"), site=build_site.SITE_URL, path=path)
+        for t in SHARE_TAGS
+    ]
+    missing = [t for t in want if t not in page]
+    titled = re.search(r'<meta property="og:title" content="[^"]+">', page)
+    return [f"{name}: no {t}" for t in missing] + ([] if titled else [f"{name}: no og:title"])
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    head = path.read_bytes()[16:24]
+    return int.from_bytes(head[:4], "big"), int.from_bytes(head[4:], "big")
+
+
+def check_served_text(site: Path) -> list[str]:
+    """No machine path in anything served; the sweeps say the command a reader runs;
+    the card and icons at their sizes."""
+    problems = []
+    for f in sorted(site.rglob("*")):
+        if f.suffix in (".html", ".txt", ".svg", ".json", ".css", ".js"):
+            for hit in sorted(set(MACHINE.findall(f.read_text(encoding="utf-8")))):
+                problems.append(f"{f.relative_to(site)}: contains a machine path ({hit})")
+    for p in build_site.PAGES:
+        page = site / p.name / "index.html"
+        if p.kind == "sweep" and page.is_file():
+            said = re.findall(r'"command":"([^"]*)"', page.read_text(encoding="utf-8"))
+            if said != [build_site.public_command(p)]:
+                problems.append(f"{p.name}/index.html: 'Made with' says {said}")
+    for name, size in PICTURES.items():
+        if (site / name).is_file() and png_size(site / name) != size:
+            problems.append(f"{name}: {png_size(site / name)}, expected {size}")
     return problems
 
 
@@ -153,6 +208,8 @@ def check_static(site: Path) -> list[str]:
         if name.endswith(".html") and (site / name).is_file():
             page = (site / name).read_text(encoding="utf-8")
             problems += check_page(name, page) + check_links(site, name, page)
+            problems += check_share(name, page)
+    problems += check_served_text(site)
     if (site / "index.html").is_file():
         numbers = json.loads(build_site.NUMBERS.read_text(encoding="utf-8"))
         problems += check_front((site / "index.html").read_text(encoding="utf-8"), numbers)

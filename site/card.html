@@ -1,0 +1,27 @@
+<!doctype html>
+<!--
+  The picture shown when the site's link is shared (1200 x 630): the question and
+  what the site holds, in type only. site/build_site.py takes the picture and
+  doesn't publish this page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1200px;height:630px;overflow:hidden}
+body{background:#f7f6f2;color:#1c1b19;font-family:"Source Sans 3",sans-serif;-webkit-font-smoothing:antialiased;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-bottom:8px}
+.eyebrow{margin:0 0 20px;font-size:26px;color:#6b665e}
+h1{margin:0;font:600 70px/1.1 "Source Serif 4",serif;letter-spacing:-.015em}
+hr{width:160px;margin:40px 0 36px;border:0;border-top:2px solid #1c1b1959}
+p{margin:0;font-size:30px;line-height:1.4;color:#55514a}
+</style>
+</head>
+<body>
+<p class="eyebrow">Buffer pool replay</p>
+<h1>Which pages should a database<br>keep in memory?</h1>
+<hr>
+<p>Real SQLite queries, replayed page by page<br>through nine eviction policies</p>
+</body>
+</html>
